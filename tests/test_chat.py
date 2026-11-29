@@ -347,3 +347,88 @@ def test_command_preview_words():
          {"device_id": "b", "name": "B", "device_type": "light"}],
     )  # fmt: skip
     assert mixed["title"] == "Unlock 2 devices" and mixed["button"] == "Unlock them"
+
+
+# ── what is sent stays the same from one message to the next ────────────────
+
+
+def test_the_prompt_holds_no_time_and_each_message_carries_it():
+    chat = Chat(id=new_chat_id(), owner="o")
+    _, _, _, first, _ = run_turn([{"text": "Hi."}], chat=chat, text="hello")
+    _, _, _, second, _ = run_turn([{"text": "Again."}], chat=chat, text="and again")
+    assert first.requests[0]["system"] == second.requests[0]["system"]
+    sent = second.requests[0]["messages"]
+    assert sent[-1]["content"].startswith("[") and sent[-1]["content"].endswith("] and again")
+    # The person's words are kept as they typed them.
+    assert chat.turns[-2] == {"role": "user", "text": "and again"}
+
+
+def test_earlier_thinking_is_kept_while_nothing_changes():
+    chat = Chat(id=new_chat_id(), owner="o")
+    run_turn([{"thinking": "hmm", "text": "Hi."}], chat=chat)
+    _, _, _, provider, _ = run_turn([{"text": "Again."}], chat=chat)
+    assert provider.requests[0]["messages"][1]["content"][0]["type"] == "thinking"
+
+
+def test_earlier_thinking_is_left_out_when_the_settings_change():
+    chat = Chat(id=new_chat_id(), owner="o")
+    run_turn([{"thinking": "hmm", "text": "Hi."}], chat=chat)
+    _, _, _, provider, _ = run_turn(
+        [{"text": "Again."}], chat=chat, settings=Settings(device_commands=False)
+    )
+    assert [b["type"] for b in provider.requests[0]["messages"][1]["content"]] == ["text"]
+
+
+class RefusesThinkingOnce(FakeProvider):
+    """Refuses the first request that carries thinking, as the API does for
+    thinking written under another prompt."""
+
+    async def reply(self, *, system, messages, tools, on_text, should_stop):
+        carries = any(
+            b.get("type") == "thinking"
+            for m in messages
+            if isinstance(m.get("content"), list)
+            for b in m["content"]
+        )
+        if carries and not getattr(self, "refused", False):
+            self.refused = True
+            self.requests.append({"messages": [dict(m) for m in messages]})
+            raise ProviderError(
+                "Claude could not take that request: messages.1.content.0: Invalid "
+                "`signature` in `thinking` block.",
+                "bad_request",
+            )
+        return await super().reply(
+            system=system, messages=messages, tools=tools, on_text=on_text,
+            should_stop=should_stop,
+        )  # fmt: skip
+
+
+def test_thinking_the_api_refuses_is_left_out_and_asked_again():
+    # A chat from before the prompt was kept: thinking, and no prompt stored.
+    chat = Chat(id=new_chat_id(), owner="o")
+    run_turn([{"thinking": "hmm", "text": "Hi."}], chat=chat)
+    chat.system = chat.tools_sig = ""
+    provider = RefusesThinkingOnce([{"text": "Done."}])
+    out, ctx, *_ = run_turn([], chat=chat, provider=provider, text="turn them off")
+    assert "error" not in out
+    assert "Done." in ctx.text()
+
+
+def test_thinking_refused_again_is_said_not_looped():
+    chat = Chat(id=new_chat_id(), owner="o")
+    error = ProviderError("Claude could not take that request: thinking signature", "bad_request")
+    out, *_ = run_turn([], chat=chat, provider=FakeProvider([], error=error))
+    assert out["reason"] == "bad_request"
+
+
+def test_a_reply_without_words_is_asked_for_them():
+    _out, ctx, _, provider, _ = run_turn([{"thinking": "found it"}, {"text": "They're off."}])
+    assert "They're off." in ctx.text()
+    assert "your last reply had no words" in provider.requests[1]["messages"][-1]["content"]
+
+
+def test_a_reply_that_never_has_words_says_so():
+    out, _ctx, *_ = run_turn([{"thinking": "a"}, {"thinking": "b"}])
+    notices = [p["text"] for p in out["turn"]["parts"] if p["kind"] == "notice"]
+    assert notices and "stopped without an answer" in notices[0]

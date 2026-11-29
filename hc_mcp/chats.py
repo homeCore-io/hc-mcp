@@ -65,6 +65,11 @@ class Chat:
     updated: float = field(default_factory=time.time)
     api_messages: list = field(default_factory=list)
     turns: list = field(default_factory=list)
+    #: The system prompt and tool list the conversation was last sent with.
+    #: Claude's earlier thinking is valid only under the same ones, so they
+    #: are kept and sent again unchanged; see ``Turn.run``.
+    system: str = ""
+    tools_sig: str = ""
 
     def summary(self) -> dict:
         return {"id": self.id, "title": self.title, "updated": self.updated}
