@@ -291,6 +291,8 @@ class FakeProvider:
             raise Canceled()
         step = self.script.pop(0)
         content: list[dict] = []
+        if step.get("thinking"):
+            content.append({"type": "thinking", "thinking": step["thinking"], "signature": "sig"})
         if step.get("text"):
             for piece in step["text"].split(" "):
                 on_text(piece + " ")

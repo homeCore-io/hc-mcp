@@ -37,7 +37,7 @@ import jsonschema
 
 from . import guides, registry, security
 from .chats import Chat
-from .provider import MAX_TOKENS, REFUSAL, Canceled, Provider, ProviderError, ToolCall
+from .provider import END, MAX_TOKENS, REFUSAL, Canceled, Provider, ProviderError, ToolCall
 from .registry import ToolSpec
 from .settings import Settings
 from .tools import house
@@ -105,9 +105,11 @@ def system_prompt(
     tools: list[ToolSpec],
     settings: Settings,
     units: str | None,
-    now: datetime | None = None,
 ) -> str:
-    now = now or datetime.now().astimezone()
+    """The system prompt. It must not change from one message to the next of a
+    chat (Claude's earlier thinking is valid only under the same prompt), so it
+    holds nothing that moves, such as the time: that goes with each message,
+    see :func:`stamped`."""
     name = caller.get("username") or "someone"
     role = (caller.get("role") or "user").replace("_", " ")
     offered = {t.name for t in tools}
@@ -148,7 +150,10 @@ def system_prompt(
             "You are the assistant inside homeCore, a home automation system, chatting with "
             f"{name} (role: {role}) in the homeCore app."
         ),
-        f"It is {now.strftime('%A, %B %-d, %Y, %-I:%M %p')} ({now.tzname()}) where homeCore runs.",
+        (
+            "Each message from them starts with the date and time where homeCore runs, in "
+            "square brackets. They didn't type it."
+        ),
         "",
         (
             "homeCore's words: devices (lights, switches, sensors, locks, thermostats; each has a "
@@ -358,6 +363,8 @@ class Turn:
         )
         self.by_name = {t.name: t for t in self.tools}
         self._security_ids: set[str] | None = None
+        #: The person typed instead of answering a confirm card.
+        self._replied = False
 
     # ── the loop ──────────────────────────────────────────────────────────
 
@@ -368,12 +375,26 @@ class Turn:
         if not chat.title:
             chat.title = title_from(text)
         chat.turns.append({"role": "user", "text": text})
-        messages.append(self.provider.user_message(text))
+        messages.append(self.provider.user_message(stamped(text)))
         system = system_prompt(
             caller=self.caller, tools=self.tools, settings=self.settings, units=self.units
         )
         defs = tool_defs(self.tools)
+        sig = tools_signature(defs)
+        # Claude's earlier thinking is valid only under the prompt and tools it
+        # was written with. They change only when the person's access or the
+        # Assistant's settings do (or the chat predates keeping them); then
+        # that thinking is left out, or the request is refused.
+        if (
+            start
+            and (chat.system, chat.tools_sig) != (system, sig)
+            and without_thinking(messages, start)
+        ):
+            log.info("chat: settings or access changed; earlier thinking left out")
+        chat.system, chat.tools_sig = system, sig
         stopped: str | None = None
+        retried = False
+        nudged = False
 
         try:
             for round_no in range(MAX_ROUNDS):
@@ -386,6 +407,17 @@ class Turn:
                         should_stop=self.ctx.is_canceled,
                     )
                 except ProviderError as exc:
+                    # Thinking from a prompt this chat no longer has (a chat
+                    # from before 0.1.9, say): leave it out and ask again, once.
+                    if (
+                        not retried
+                        and exc.reason == "bad_request"
+                        and is_thinking_mismatch(str(exc))
+                        and without_thinking(messages, start)
+                    ):
+                        retried = True
+                        log.warning("chat: earlier thinking refused; asking again without it")
+                        continue
                     # Said to the person only, this left nothing to find out
                     # why a chat stopped.
                     log.warning(
@@ -409,6 +441,22 @@ class Turn:
                     self.stream.notice("Claude declined to answer that.")
                     break
                 if not reply.tool_calls:
+                    if has_words(reply.content):
+                        break
+                    # It looked things up, then stopped without a word: the
+                    # person sees only the steps. Ask for the answer, once.
+                    if self._replied:
+                        break
+                    if reply.stop == END and not nudged:
+                        nudged = True
+                        log.warning("chat: reply had no words; asking for them")
+                        messages.append(self.provider.user_message(NO_WORDS_NUDGE))
+                        continue
+                    log.warning("chat: reply ended without words (%s)", reply.stop)
+                    self.stream.notice(
+                        "Claude stopped without an answer. Try asking again, or ask "
+                        "something smaller."
+                    )
                     break
                 if reply.stop == MAX_TOKENS:
                     messages.append(
@@ -684,8 +732,11 @@ class Turn:
             if choice not in ids:
                 continue
             if choice == "cancel":
-                reason = answer.get("reason")
-                return Decision("cancel", "replied" if reason == "replied" else "declined")
+                if answer.get("reason") == "replied":
+                    # Their next message says what to change; this reply ends quietly.
+                    self._replied = True
+                    return Decision("cancel", "replied")
+                return Decision("cancel", "declined")
             return Decision(choice)
 
 
@@ -795,3 +846,51 @@ def _cut_list(items: list, note: str) -> str:
     return _dump({"note": head, "items": "__ITEMS__"}).replace(
         '"__ITEMS__"', "[" + ",".join(kept) + "]"
     )
+
+
+# ── what is sent, kept stable ───────────────────────────────────────────────
+
+
+def stamped(text: str, now: datetime | None = None) -> str:
+    """The person's words as sent: with the time where homeCore runs, which
+    the system prompt can't hold without changing every minute."""
+    now = now or datetime.now().astimezone()
+    return f"[{now.strftime('%A, %B %-d, %Y, %-I:%M %p')} {now.tzname()}] {text}"
+
+
+def tools_signature(defs: list[dict]) -> str:
+    """A short fingerprint of the tool list, to tell when it changed."""
+    import hashlib
+
+    return hashlib.sha256(json.dumps(defs, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def without_thinking(messages: list[dict], before: int) -> bool:
+    """Leave Claude's thinking out of the replies before index *before*, the
+    earlier turns. Says whether there was any."""
+    found = False
+    for m in messages[:before]:
+        content = m.get("content")
+        if m.get("role") != "assistant" or not isinstance(content, list):
+            continue
+        kept = [b for b in content if b.get("type") not in ("thinking", "redacted_thinking")]
+        if len(kept) != len(content):
+            found = True
+            m["content"] = kept or list(_EMPTY)
+    return found
+
+
+def is_thinking_mismatch(message: str) -> bool:
+    """The API's refusal of thinking written under another prompt or tool list."""
+    return "thinking" in message and "signature" in message
+
+
+def has_words(content: list[dict]) -> bool:
+    return any(b.get("type") == "text" and (b.get("text") or "").strip() for b in content)
+
+
+#: Sent when a reply looked things up and then ended without saying anything.
+NO_WORDS_NUDGE = (
+    "(Not from the person: your last reply had no words for them. Answer their "
+    "question now from what you found.)"
+)
