@@ -56,15 +56,18 @@ async def _read(
 ) -> dict:
     lines = max(1, min(lines, MAX_LINES))
     grep_re = re.compile(grep) if grep else None
+    # Core trims q and ignores it when empty; so do we.
+    needle = (q or "").strip()
     try:
         got = await client().logs(
             level=level,
             plugin_id=plugin_id,
             target=target,
             since=since,
-            # A grep filters what came back, so ask for the most there is.
-            limit=MAX_LINES if grep_re else lines,
-            q=q or None,
+            # A grep filters what came back, and an older core ignores q (it
+            # is filtered here instead), so ask for the most there is.
+            limit=MAX_LINES if grep_re or needle else lines,
+            q=needle or None,
             persisted=persisted or None,
         )
     except httpx.HTTPStatusError as e:
@@ -72,14 +75,22 @@ async def _read(
         if mapped:
             raise mapped from e
         raise
-    out = got.get("lines", []) if isinstance(got, dict) else []
-    if q:
-        # Core 0.1.133 filters on q itself; an older core ignores it, so
-        # filter here too (case-insensitively, which keeps all core kept).
-        needle = q.lower()
-        out = [ln for ln in out if needle in str(ln.get("message", "")).lower()]
+    got = got if isinstance(got, dict) else {}
+    out = got.get("lines", [])
+    # Core 0.1.133 matches q itself (and says `persisted` in its reply): its
+    # match is wider than the message, so filtering again would drop lines.
+    # An older core ignores q: match as it would, message or any field.
+    if needle and "persisted" not in got:
+        low = needle.lower()
+        out = [
+            ln
+            for ln in out
+            if low in str(ln.get("message", "")).lower()
+            or (ln.get("fields") is not None and low in str(ln.get("fields")).lower())
+        ]
     if grep_re:
-        out = [ln for ln in out if grep_re.search(ln.get("message", ""))][-lines:]
+        out = [ln for ln in out if grep_re.search(ln.get("message", ""))]
+    out = out[-lines:]
     return {"count": len(out), "lines": out}
 
 
@@ -101,8 +112,9 @@ async def core_logs(
       - target: a module prefix, such as ``hc_core::engine``
       - since:  an RFC 3339 time; only lines after it. Note the time before
                 you trigger something, then read what followed.
-      - q:      plain text the message must contain (not case-sensitive).
-                Searched on the server, so it finds a line among many.
+      - q:      plain text the line must contain, in its message or any
+                field name or value (not case-sensitive), such as a device
+                id. Searched on the server, so it finds a line among many.
       - grep:   a regular expression matched against each line's message
       - persisted: true reads the log homeCore keeps on disk instead of the
                 in-memory ring, to look back further (hours or days, such
@@ -162,40 +174,51 @@ async def find_recent_errors(
     return await _read(lines=lines, level="warn", since=since, q=q, persisted=persisted)
 
 
-async def log_summary(since_secs: int = 3600, level: str = "warn") -> dict:
+async def log_summary(since_secs: int = 3600, level: str = "warn", persisted: bool = False) -> dict:
     """What the log keeps saying: lines from the last ``since_secs`` seconds
     (default an hour, at most a week) at ``level`` or worse (default warn),
     grouped by level, target and message, most frequent first.
 
+    ``persisted`` true also counts the warnings kept on disk, older than the
+    in-memory ring reaches — use it for a window of hours or days, or for
+    what happened before a restart.
+
     Returns ``{window_secs, groups}``; each group has level, target,
-    message, count, and the first and last time it was logged. Reach for it
-    when asked "what's been going wrong?" or when ``find_recent_errors`` is
-    one message over and over; then read one group in full with
-    ``core_logs(q=...)``. On a core older than 0.1.133 it is worked out from
-    the newest 1000 lines instead, and says so in ``note``. Admins only."""
+    message, count, and the first and last time it was logged, plus
+    ``plugin_id`` when a plugin logged it (absent for core's own lines).
+    Reach for it when asked "what's been going wrong?" or when
+    ``find_recent_errors`` is one message over and over; then read one
+    group in full with ``core_logs(q=...)``, or ``plugin_logs`` for a
+    group with a ``plugin_id``. On a core older than 0.1.133 it is worked
+    out from the newest 1000 lines instead, and says so in ``note``.
+    Admins only."""
     since_secs = max(60, min(since_secs, MAX_SUMMARY_SECS))
     try:
-        got = await client().logs_summary(since_secs=since_secs, level=level)
+        got = await client().logs_summary(
+            since_secs=since_secs, level=level, persisted=persisted or None
+        )
     except httpx.HTTPStatusError as e:
         if e.response.status_code != 404:
             mapped = _log_error(e)
             if mapped:
                 raise mapped from e
             raise
-        return await _summary_from_lines(since_secs, level)
+        return await _summary_from_lines(since_secs, level, persisted)
     if isinstance(got, dict):
         groups = got.get("groups") or []
         got = {**got, "groups": sorted(groups, key=lambda g: -(g.get("count") or 0))}
     return got
 
 
-async def _summary_from_lines(since_secs: int, level: str) -> dict:
+async def _summary_from_lines(since_secs: int, level: str, persisted: bool = False) -> dict:
     """An older core has no /logs/summary: group the newest lines here."""
     since = (datetime.now(UTC) - timedelta(seconds=since_secs)).isoformat().replace("+00:00", "Z")
-    got = await _read(lines=MAX_LINES, level=level, since=since)
+    got = await _read(lines=MAX_LINES, level=level, since=since, persisted=persisted)
     groups: dict[tuple, dict] = {}
     for ln in got["lines"]:
-        key = (ln.get("level"), ln.get("target"), ln.get("message"))
+        fields = ln.get("fields")
+        plugin_id = fields.get("plugin_id") if isinstance(fields, dict) else None
+        key = (ln.get("level"), ln.get("target"), ln.get("message"), plugin_id)
         ts = ln.get("timestamp")
         g = groups.get(key)
         if g is None:
@@ -206,6 +229,8 @@ async def _summary_from_lines(since_secs: int, level: str) -> dict:
                 "count": 1,
                 "first": ts,
                 "last": ts,
+                # As core's groups: present only for a plugin's lines.
+                **({"plugin_id": plugin_id} if plugin_id else {}),
             }
         else:
             g["count"] += 1

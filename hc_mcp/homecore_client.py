@@ -177,9 +177,11 @@ class HomeCoreClient:
         """GET /logs: the newest matching lines of homeCore's log ring,
         oldest first, as ``{count, lines}``. ``level`` is a minimum;
         ``plugin_id`` is exact (that plugin's process only); ``target`` a
-        module prefix; ``since`` an RFC 3339 time; ``q`` a substring of the
-        message and ``persisted`` the log kept on disk rather than the ring
-        (both core 0.1.133; an older core ignores them). Admins only."""
+        module prefix; ``since`` an RFC 3339 time; ``q`` a substring
+        (case-insensitive, trimmed) of the message or any field name or
+        value, and ``persisted`` the log kept on disk rather than the ring
+        (both core 0.1.133, whose reply then carries ``persisted``; an older
+        core ignores them). Admins only."""
         return await self.get(
             "/logs",
             level=level,
@@ -191,10 +193,21 @@ class HomeCoreClient:
             persisted="true" if persisted else None,
         )
 
-    async def logs_summary(self, since_secs: int | None = None, level: str | None = None) -> dict:
+    async def logs_summary(
+        self,
+        since_secs: int | None = None,
+        level: str | None = None,
+        persisted: bool | None = None,
+    ) -> dict:
         """GET /logs/summary (core 0.1.133): log lines grouped by level,
-        target and message, with counts, as ``{window_secs, groups}``."""
-        return await self.get("/logs/summary", since_secs=since_secs, level=level)
+        target and message, with counts, as ``{window_secs, groups}``;
+        ``persisted`` also counts the lines kept on disk."""
+        return await self.get(
+            "/logs/summary",
+            since_secs=since_secs,
+            level=level,
+            persisted="true" if persisted else None,
+        )
 
     async def diagnostics(self) -> dict:
         """GET /diagnostics (core 0.1.133): what is wrong, in one reply."""

@@ -145,7 +145,9 @@ async def whats_wrong() -> dict:
         Read these first; often they are the answer.
       - ``plugins``: those not ok, each with health, problems (with
         remedies), flags (duplicate_instance, knocked_off, unconfirmed,
-        silent), remediation and instance; ``plugins_ok`` names the rest.
+        silent), remediation and instance. homeCore lists only unwell
+        plugins here; for every plugin, ok ones included, use
+        ``plugin_health``.
       - ``broker``: client ids being knocked off and the deny list.
       - ``commands``: recent device commands that failed or were never seen
         to work.
@@ -198,8 +200,6 @@ def _digest(d: dict) -> dict:
     bad.sort(key=lambda r: _STATE_RANK.get(r["health"], 2))
     if bad:
         out["plugins"] = bad
-    bad_ids = {id(r) for r in bad}
-    out["plugins_ok"] = [r["plugin_id"] for r in rows if id(r) not in bad_ids]
 
     broker = d.get("broker")
     if isinstance(broker, dict):
@@ -235,7 +235,8 @@ def _digest(d: dict) -> dict:
     if isinstance(logs, dict) and (logs.get("counts") or logs.get("recent")):
         out["logs"] = {
             "counts": logs.get("counts"),
-            "recent": (logs.get("recent") or [])[-5:],
+            # Newest first, as homeCore sends them.
+            "recent": (logs.get("recent") or [])[:5],
         }
     if d.get("generated_at"):
         out["generated_at"] = d["generated_at"]

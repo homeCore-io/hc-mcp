@@ -84,6 +84,13 @@ class RobustHomeCore(FakeHomeCore):
             {"timestamp": "t3", "level": "ERROR", "target": "hc_core", "message": "rule failed"},
             {"timestamp": "t4", "level": "WARN", "target": "hc_hue", "message": "bridge timeout"},
         ]
+        # In /diagnostics' recent, after the four above (it's newest first).
+        self.older_lines = [
+            {"timestamp": f"t0.{i}", "level": "WARN", "target": "hc_x", "message": "old"}
+            for i in range(3)
+        ]
+        #: Answer /logs as core 0.1.133 does.
+        self.new_logs = False
         self.connections = {
             "live": [
                 {"id": 41, "client_id": "plugin.hue", "peer": "127.0.0.1:53422",
@@ -128,28 +135,37 @@ class RobustHomeCore(FakeHomeCore):
             "generated_at": "2026-12-05T10:01:00Z",
             "core": {"version": "0.1.133", "started_at": "x", "uptime_secs": 100},
             "summary": ["Hue is being knocked off the broker by another connection."],
-            "plugins": PLUGINS,
+            # homeCore lists only the plugins that aren't ok.
+            "plugins": [p for p in PLUGINS if p["health"]["state"] != "ok"],
             "broker": {"available": True, "knocked_off": self.connections["knocked_off"],
                        "deny": {"enforced": True, "entries": []}},
-            "logs": {"counts": {"warn": 3, "error": 1}, "recent": self.log_lines},
+            # Newest first.
+            "logs": {"counts": {"warn": 3, "error": 1},
+                     "recent": list(reversed(self.log_lines)) + self.older_lines},
             "silent_devices": [{"plugin_id": "plugin.zwave", "devices": [
                 {"device_id": f"zw_{i}", "name": f"Node {i}", "last_seen": "t"}
                 for i in range(7)]}],
             "commands": {"unconfirmed": [{"device_id": f"hue_{i}"} for i in range(12)],
                          "failed": []},
-            "rule_steps": [{"rule_id": "r1", "rule_name": "Porch", "run_at": "t", "step": 0,
-                            "status": "warning", "message": "no state change followed"}],
+            "rule_steps": [{"rule_id": "r1", "rule_name": "Porch", "run_at": "t",
+                            "step": "Turn on Porch", "step_index": 0,
+                            "action_type": "SetDeviceState", "status": "warning",
+                            "message": "no state change followed"}],
             "restarts": [],
         }  # fmt: skip
 
     async def logs(self, **kwargs) -> dict:
         self._check("/logs")
         self.calls.append(("logs", kwargs))
+        if self.new_logs:
+            # Core 0.1.133: it matched q itself, and says `persisted`.
+            return {"count": len(self.log_lines), "lines": self.log_lines,
+                    "persisted": bool(kwargs.get("persisted"))}  # fmt: skip
         return {"count": len(self.log_lines), "lines": self.log_lines}
 
-    async def logs_summary(self, since_secs=None, level=None) -> dict:
+    async def logs_summary(self, since_secs=None, level=None, persisted=None) -> dict:
         self._check("/logs/summary")
-        self.calls.append(("summary", since_secs, level))
+        self.calls.append(("summary", since_secs, level, persisted))
         return {
             "window_secs": since_secs,
             "groups": [
@@ -206,8 +222,8 @@ def test_whats_wrong_puts_the_summary_first_and_the_worst_plugin_next():
     assert hue["remediation"]["result"] == "knock_offs_continued"
     assert hue["instance"]["pid"] == 7 and len(hue["instance"]["copies"]) == 2
     assert out["plugins"][1]["flags"] == ["silent"]
-    # Turned off is not a problem, and nor is ok.
-    assert out["plugins_ok"] == ["plugin.lutron", "plugin.old"]
+    # /diagnostics lists only unwell plugins: no list of ok ones is promised.
+    assert "plugins_ok" not in out
     assert out["broker"]["knocked_off"][0]["client_id"] == "plugin.hue"
     # Long lists are cut short, saying by how much; empty ones left out.
     assert out["commands"]["unconfirmed"]["count"] == 12
@@ -217,7 +233,14 @@ def test_whats_wrong_puts_the_summary_first_and_the_worst_plugin_next():
     assert out["silent_devices"][0]["more"] == 2
     assert "restarts" not in out
     assert out["rule_steps"]["count"] == 1
-    assert len(out["logs"]["recent"]) <= 5
+    step = out["rule_steps"]["items"][0]
+    assert (step["step"], step["step_index"], step["action_type"]) == (
+        "Turn on Porch",
+        0,
+        "SetDeviceState",
+    )
+    # The newest five, as homeCore sends them: newest first.
+    assert [ln["timestamp"] for ln in out["logs"]["recent"]] == ["t4", "t3", "t2", "t1", "t0.0"]
 
 
 def test_whats_wrong_on_an_older_core_falls_back_and_says_so():
@@ -409,12 +432,83 @@ def test_log_tools_pass_q_and_persisted_and_filter_q_themselves():
     assert args["level"] == "warn" and args["persisted"] is None
 
 
+def test_an_older_core_q_matches_fields_too_trimmed_and_asks_for_the_most_lines():
+    hc = RobustHomeCore()
+    hc.log_lines = [
+        *hc.log_lines,
+        {"timestamp": "t5", "level": "WARN", "target": "hc_core", "message": "no reply",
+         "fields": {"device_id": "hue_bridge_timeout_lamp"}},
+    ]  # fmt: skip
+    with using_client(hc):
+        out = run(troubleshooting.core_logs(lines=3, q="  Bridge_Timeout "))
+    args = next(c[1] for c in hc.calls if c[0] == "logs")
+    assert args["q"] == "Bridge_Timeout"
+    assert args["limit"] == troubleshooting.MAX_LINES
+    assert [ln["timestamp"] for ln in out["lines"]] == ["t5"]
+    with using_client(hc):
+        out = run(troubleshooting.core_logs(lines=2, q="bridge timeout"))
+    # The newest of what matched, at most `lines`.
+    assert [ln["timestamp"] for ln in out["lines"]] == ["t2", "t4"]
+
+
+def test_a_newer_core_q_is_left_to_core():
+    hc = RobustHomeCore()
+    hc.new_logs = True
+    with using_client(hc):
+        out = run(troubleshooting.core_logs(q="porch"))
+    # Core matched q (message or any field): nothing is dropped here.
+    assert out["count"] == len(hc.log_lines)
+    assert next(c[1] for c in hc.calls if c[0] == "logs")["q"] == "porch"
+    with using_client(hc):
+        out = run(troubleshooting.core_logs(q="   "))
+    assert [c[1] for c in hc.calls if c[0] == "logs"][-1]["q"] is None
+
+
 def test_log_summary_reads_the_summary_most_frequent_first():
     hc = RobustHomeCore()
     with using_client(hc):
         out = run(troubleshooting.log_summary(since_secs=10, level="error"))
-    assert ("summary", 60, "error") in hc.calls
+    assert ("summary", 60, "error", None) in hc.calls
     assert [g["count"] for g in out["groups"]] == [30, 1]
+    with using_client(hc):
+        run(troubleshooting.log_summary(persisted=True))
+    assert hc.calls[-1] == ("summary", 3600, "warn", True)
+
+
+def test_log_summary_keeps_a_groups_plugin_id():
+    hc = RobustHomeCore()
+    with using_client(hc):
+        got = run(troubleshooting.log_summary())
+    assert all("plugin_id" not in g for g in got["groups"])
+
+    async def with_plugin(**_kw):
+        return {"window_secs": 3600, "groups": [
+            {"level": "WARN", "target": "hc_hue", "message": "x", "count": 2,
+             "plugin_id": "plugin.hue"},
+            {"level": "WARN", "target": "hc_core", "message": "y", "count": 1},
+        ]}  # fmt: skip
+
+    hc.logs_summary = with_plugin
+    with using_client(hc):
+        got = run(troubleshooting.log_summary())
+    assert got["groups"][0]["plugin_id"] == "plugin.hue"
+    assert "plugin_id" not in got["groups"][1]
+
+
+def test_the_older_core_summary_groups_by_plugin_too():
+    hc = RobustHomeCore()
+    hc.missing["/logs/summary"] = 404
+    hc.log_lines = [
+        {"timestamp": "t1", "level": "WARN", "target": "sdk", "message": "lost",
+         "fields": {"plugin_id": "plugin.hue"}},
+        {"timestamp": "t2", "level": "WARN", "target": "sdk", "message": "lost",
+         "fields": {"plugin_id": "plugin.wled"}},
+        {"timestamp": "t3", "level": "WARN", "target": "sdk", "message": "lost"},
+    ]  # fmt: skip
+    with using_client(hc):
+        out = run(troubleshooting.log_summary())
+    assert [g.get("plugin_id") for g in out["groups"]] == ["plugin.hue", "plugin.wled", None]
+    assert "plugin_id" not in out["groups"][2]
 
 
 def test_log_summary_on_an_older_core_groups_lines_itself():
@@ -455,6 +549,24 @@ def test_rule_firings_marks_steps_that_were_not_confirmed():
     ]  # fmt: skip
 
 
+def test_rule_firings_lists_pending_steps_apart_not_as_problems():
+    hc = RobustHomeCore()
+
+    async def history(rule_id, limit=None):
+        return [{"run": 3, "actions": [
+            {"index": 0, "description": "Porch on", "outcome": {"status": "ok"},
+             "confirmation": "pending"},
+        ]}]  # fmt: skip
+
+    hc.automation_history = history
+    with using_client(hc):
+        runs = run(rules.rule_firings("r1"))
+    assert "step_problems" not in runs[0]
+    assert runs[0]["steps_awaiting"] == [
+        {"index": 0, "description": "Porch on", "status": "ok", "confirmation": "pending"}
+    ]
+
+
 # ── the HTTP calls themselves ─────────────────────────────────────────────
 
 
@@ -474,6 +586,7 @@ def test_the_client_asks_the_right_urls():
         await c.logs(level="warn", q="hue bridge", persisted=True, limit=5)
         await c.logs(level="warn")
         await c.logs_summary(since_secs=600, level="warn")
+        await c.logs_summary(since_secs=600, level="warn", persisted=True)
         await c.diagnostics()
         await c.broker_connections()
         await c.broker_deny_list()
@@ -485,6 +598,7 @@ def test_the_client_asks_the_right_urls():
         ("GET", "/logs?level=warn&limit=5&q=hue+bridge&persisted=true"),
         ("GET", "/logs?level=warn"),
         ("GET", "/logs/summary?since_secs=600&level=warn"),
+        ("GET", "/logs/summary?since_secs=600&level=warn&persisted=true"),
         ("GET", "/diagnostics"),
         ("GET", "/broker/connections"),
         ("GET", "/broker/deny"),
