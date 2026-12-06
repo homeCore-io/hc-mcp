@@ -18,6 +18,10 @@ async def recent_events(
       - event_type: comma-separated names like "device_state_changed,rule_fired"
       - device_id:  only events that mention this device
 
+    ``device_command_unconfirmed`` (core 0.1.133) marks a command no
+    state change followed, or that its plugin said failed: filter on it to
+    answer "which commands got lost?".
+
     For a richer "what happened in this window?" answer combine with
     `device_history` and `rule_firings` for the relevant ids."""
     return await client().list_events(

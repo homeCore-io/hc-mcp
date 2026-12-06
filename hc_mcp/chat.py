@@ -193,6 +193,14 @@ def system_prompt(
             "unless they ask."
         ),
     ]
+    if "whats_wrong" in offered:
+        # Fixed text, decided by the tools offered: the same for every message
+        # of a chat.
+        lines.append(
+            "- When something isn't working (devices ignore commands, an automation ran but "
+            "nothing changed, devices went quiet), call whats_wrong first and tell them what it "
+            "says in plain words, with its remedy."
+        )
     if "read_skill" in offered and guides.skills():
         lines += [
             "",

@@ -15,7 +15,10 @@ full tool inventory live in [`DESIGN.md`](DESIGN.md).
 | Tool | Endpoint | Use |
 |---|---|---|
 | `system_health` | `GET /system/status` | First-stop overall health |
-| `broker_diagnose` | aggregated | MQTT broker + plugin heartbeat sanity check |
+| `whats_wrong` | `GET /diagnostics` | **Start here when something isn't working.** Everything homeCore knows is wrong, summary first, then plugins, broker, lost commands, quiet devices, rule steps, restarts, log counts. Falls back to plugin health + alerts on a core before 0.1.133 |
+| `broker_diagnose` | `GET /broker/connections` + `/plugins` | Is the broker letting plugins talk: duplicate client ids, knock-offs, replaced and refused connections, stale heartbeats. Heartbeats only on an older core or an external broker |
+| `broker_connections` | `GET /broker/connections` | Every live and recent broker connection with its peer address; narrow with `client_id` (admin, core 0.1.133) |
+| `broker_deny` | `GET /broker/deny` | `action="list"` reads the deny list; `add` / `remove` are write-gated, see below (admin, core 0.1.133) |
 | `list_plugins` | `GET /plugins` | Status of every plugin |
 | `plugin_status` | `GET /plugins/:id` | One plugin in detail |
 | `plugin_capabilities` | `GET /plugins/:id/capabilities` | Declared actions for a plugin |
@@ -24,17 +27,18 @@ full tool inventory live in [`DESIGN.md`](DESIGN.md).
 | `device_history` | `GET /devices/:id/history` | Time-series for a device attribute |
 | `list_rules` | `GET /automations` | All automations |
 | `get_rule` | `GET /automations/:id` | One automation full body |
-| `rule_firings` | `GET /automations/:id/history` | Recent fire history |
+| `rule_firings` | `GET /automations/:id/history` | Recent fire history; runs whose steps warned, failed or weren't confirmed carry `step_problems` |
 | `rule_test` | `POST /automations/:id/test` | Dry-run a rule against current state, or as of a time (`at`) |
 | `test_draft_rule` | `POST /automations/test` | Dry-run a rule body before saving it |
 | `recent_events` | `GET /events` | Tail of the event ring buffer |
 | `correlation_trace` | client-side filter | Walk a command's life cycle by the `correlation_id` `command_device` returns |
-| `core_logs` | `GET /logs` | The newest lines of homeCore's log (`level`, `target`, `since`, `grep`) |
+| `core_logs` | `GET /logs` | The newest lines of homeCore's log (`level`, `target`, `since`, `q` text search, `grep`, `persisted` for the log on disk) |
 | `plugin_logs` | `GET /logs?plugin_id=` | The same for one plugin's process |
 | `find_recent_errors` | `GET /logs?level=warn` | Warnings and errors across core + every plugin |
+| `log_summary` | `GET /logs/summary` | What the log keeps saying: lines grouped by level, target and message, with counts (grouped client-side on an older core) |
 | `list_plugin_actions` | (caps fanout) | Flatten every plugin manifest into one list of actions |
 | `query_plugin_action` | `POST /plugins/:id/query` | Run a plugin action that only reads |
-| `plugin_health` | `GET /plugins` | Every plugin's health and notices, the ones needing attention first |
+| `plugin_health` | `GET /plugins` | Every plugin's `health` (problems, remedies, remediation) and `instance`, flagging `duplicate_instance`, `knocked_off`, `unconfirmed` and `silent`; the ones needing attention first |
 | `list_alerts` | `GET /alerts` | What needs attention now (wet, smoke, jammed, battery, offline, rules, plugins) |
 | `audit_log` | `GET /audit` | Who changed what, filtered by event, actor, target, result and time |
 | `paused_rules` | `GET /automations/paused` | Automations another automation has paused |
@@ -48,10 +52,13 @@ full tool inventory live in [`DESIGN.md`](DESIGN.md).
 | `list_scenes` / `list_rooms` | `GET /scenes`, `GET /areas` | The house's scenes and rooms, by id and name |
 | `list_rotations` | `GET /rotations` | Presets, playlists and favorites a device plays one at a time, with what plays now and next |
 
-The three log tools need an admin's key: homeCore serves logs to admins
-only, and an API key is an admin only if it holds `users:write`. The key
+The log tools, `broker_connections` and `broker_deny` need an admin's key:
+homeCore serves logs and the broker's connections to admins only, and an API
+key is an admin only if it holds `users:write`. The key
 `hc-mcp setup` makes leaves that out on purpose (`users:write` can make
-users and keys); add it with `--scopes` if hc-mcp should read logs.
+users and keys); add it with `--scopes` if hc-mcp should read them.
+`whats_wrong` works with any key: without an admin's it reports plugin health
+and alerts and says what it couldn't read.
 
 ### Write-gated (require `HC_MCP_ALLOW_WRITE`)
 
@@ -69,6 +76,7 @@ users and keys); add it with `--scopes` if hc-mcp should read logs.
 | `resume_rule` | `rule_mutations` | DELETE `/automations/:id/pause` — undo another automation's pause |
 | `plugin_control` | `plugin_actions` | POST `/plugins/:id/start`, `/stop` or `/restart` (plugins homeCore runs) |
 | `set_plugin_log_level` | `plugin_actions` | PATCH `/plugins/:id` `log_level` — lasts; put it back after debugging |
+| `broker_deny` (`add` / `remove`) | `broker` | POST `/broker/deny` refuses logins by client id and/or address for a while; DELETE `/broker/deny/:id` lifts one. `list` needs no category |
 | `enable_rule` / `disable_rule` | `rule_mutations` | PATCH `/automations/:id` to flip the enabled flag |
 | `delete_rule` | `rule_mutations` | DELETE `/automations/:id` — permanent; read it first if it might be wanted again |
 | `create_rule` | `rule_mutations` | POST `/automations` with a full Rule body |
@@ -78,6 +86,10 @@ Set `HC_MCP_ALLOW_WRITE` to a comma-separated list of categories (or
 `all`) in the hc-mcp environment to enable. Each category is opt-in
 independently — for example, `HC_MCP_ALLOW_WRITE=device_commands` lets
 Claude turn on lights but not edit rules.
+
+`broker` is for the broker's deny list only: it can refuse a plugin's own
+client id, so it is kept apart from `plugin_actions`. A deny entry lives
+in homeCore's memory and a restart clears it.
 
 **Locks, doors and security.** A change that touches a device counting
 for security (locks, doors, windows, covers, garages, alarms, or any

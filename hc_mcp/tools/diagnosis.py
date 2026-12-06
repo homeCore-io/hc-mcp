@@ -1,35 +1,97 @@
 """Diagnosis tools: where to look first when something in the house is wrong.
 
 All read-only. Each wraps one homeCore endpoint (``plugin_health`` reads
-the plugin list and puts the unhappy ones first) and returns what it says,
-so the answers are homeCore's own.
+the plugin list and puts the unhappy ones first; ``whats_wrong`` reads
+``/diagnostics`` and boils it down) and returns what it says, so the
+answers are homeCore's own.
 """
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
+
+import httpx
 
 from ..server_state import client
 
 #: A plugin in one of these is doing its job.
 _OK_STATUSES = {"active"}
+#: Health problems that mean commands are going astray, in the order to
+#: mention them: another copy or connection under the plugin's id first.
+FLAGGED_PROBLEMS = ("duplicate_instance", "knocked_off", "unconfirmed", "silent")
+_STATE_RANK = {"failing": 0, "degraded": 1}
+#: whats_wrong keeps at most this many of each list.
+_KEEP = 10
+
+
+def _instance(inst: Any) -> dict | None:
+    """The parts of a plugin's ``instance`` that say something is off."""
+    if not isinstance(inst, dict):
+        return None
+    out = {
+        k: inst[k]
+        for k in ("instance_id", "pid", "connects", "replaced", "dropped_commands",
+                  "last_heartbeat_at")
+        if inst.get(k) is not None
+    }  # fmt: skip
+    copies = inst.get("copies")
+    if isinstance(copies, list) and len(copies) > 1:
+        out["copies"] = copies
+    if inst.get("diagnostics"):
+        out["diagnostics"] = inst["diagnostics"]
+    return out or None
+
+
+def _health_row(p: dict) -> dict:
+    health = p.get("health") if isinstance(p.get("health"), dict) else {}
+    problems = [x for x in health.get("problems") or [] if isinstance(x, dict)]
+    codes = {x.get("code") for x in problems}
+    row = {
+        "plugin_id": p.get("plugin_id"),
+        "status": p.get("status"),
+        "enabled": p.get("enabled"),
+        "health": health.get("state"),
+        "problems": problems,
+        "flags": [c for c in FLAGGED_PROBLEMS if c in codes],
+    }
+    if health.get("remediation"):
+        row["remediation"] = health["remediation"]
+    inst = _instance(p.get("instance"))
+    if inst:
+        row["instance"] = inst
+    return row
 
 
 async def plugin_health() -> dict:
-    """Every plugin's health, the ones needing attention first.
+    """Every plugin's health, the ones needing attention first (failing,
+    then degraded).
 
     Each row: plugin_id, status (``active`` is running; ``offline``,
     ``not_responding``, ``degraded``, ``starting`` are not), enabled,
-    version, device_count, restart_count, last_heartbeat, and its
-    ``notices`` — what the plugin itself says is wrong, each with a level,
-    code, message and the remedy it suggests. A plugin is listed under
-    ``attention`` when it is turned on and not active, or has a notice.
+    version, device_count, restart_count, last_heartbeat, ``notices``
+    (what the plugin itself says is wrong), and homeCore's own judgement:
+    ``health`` (``ok``, ``degraded`` or ``failing``) with its ``problems``
+    (code, state, message, remedy, count, since) and ``remediation`` (when
+    homeCore last restarted the plugin by itself, and whether that helped).
+    ``instance`` is the running copy: pid, connects, replaced (connections
+    knocked off within seconds), dropped_commands, and ``copies`` when more
+    than one process is sending heartbeats.
 
-    Start here when devices of one kind stop answering: the plugin behind
-    them usually says why in its notices."""
+    ``flags`` names the problems that mean commands go astray:
+    ``duplicate_instance`` (two copies of the plugin running at once),
+    ``knocked_off`` (something else keeps connecting under its id; see
+    ``broker_connections``), ``unconfirmed`` (commands aren't seen to work)
+    and ``silent`` (commands sent, no device heard from). Follow each
+    problem's remedy.
+
+    Use it when devices of one kind ignore commands or stop reporting,
+    usually after ``whats_wrong`` has pointed at a plugin. ``status`` only
+    says the process is alive: ``health`` says whether it works."""
     plugins = await client().list_plugins()
     rows = []
     for p in plugins:
+        h = _health_row(p)
         rows.append(
             {
                 "plugin_id": p.get("plugin_id"),
@@ -40,19 +102,173 @@ async def plugin_health() -> dict:
                 "restart_count": p.get("restart_count"),
                 "last_heartbeat": p.get("last_heartbeat"),
                 "notices": p.get("notices") or [],
+                "health": h["health"],
+                "problems": h["problems"],
+                "flags": h["flags"],
+                **{k: h[k] for k in ("remediation", "instance") if k in h},
             }
         )
 
     def needs_attention(r: dict) -> bool:
         down = r["enabled"] and r["status"] not in _OK_STATUSES
-        return bool(down or r["notices"])
+        unhealthy = r["health"] not in (None, "ok") or bool(r["problems"])
+        return bool(down or r["notices"] or unhealthy)
 
-    attention = [r for r in rows if needs_attention(r)]
+    attention = sorted(
+        (r for r in rows if needs_attention(r)),
+        key=lambda r: _STATE_RANK.get(r["health"], 2),
+    )
     return {
         "attention": attention,
         "ok": [r["plugin_id"] for r in rows if not needs_attention(r)],
         "total": len(rows),
     }
+
+
+def _first(items: Any, n: int = _KEEP) -> dict:
+    """At most *n* of *items*, saying how many there were."""
+    items = items if isinstance(items, list) else []
+    out: dict = {"count": len(items), "items": items[:n]}
+    if len(items) > n:
+        out["more"] = len(items) - n
+    return out
+
+
+async def whats_wrong() -> dict:
+    """Everything homeCore knows is wrong right now, in one call, most
+    important first. Start here whenever something isn't working and you
+    don't yet know why: devices ignore commands, an automation "ran" but
+    nothing happened, devices went quiet, a plugin misbehaves.
+
+    Returns, in this order (empty parts left out):
+      - ``summary``: homeCore's own plain sentences about what's wrong.
+        Read these first; often they are the answer.
+      - ``plugins``: those not ok, each with health, problems (with
+        remedies), flags (duplicate_instance, knocked_off, unconfirmed,
+        silent), remediation and instance. homeCore lists only unwell
+        plugins here; for every plugin, ok ones included, use
+        ``plugin_health``.
+      - ``broker``: client ids being knocked off and the deny list.
+      - ``commands``: recent device commands that failed or were never seen
+        to work.
+      - ``silent_devices``: per plugin, devices sent commands but not heard
+        from.
+      - ``rule_steps``: automation steps that warned or failed.
+      - ``restarts``: plugins homeCore restarted by itself, and why.
+      - ``logs``: warning and error counts and the newest few lines.
+    Long lists keep the first 10 and say how many ``more``.
+
+    Then drill in: ``plugin_health`` for a plugin, ``broker_connections``
+    for a knock-off, ``rule_firings`` for an automation, ``log_summary`` or
+    ``plugin_logs`` for what was logged. On a core older than 0.1.133 (no
+    ``/diagnostics``) it falls back to plugin health and alerts and says so
+    in ``note``."""
+    try:
+        d = await client().diagnostics()
+    except httpx.HTTPStatusError as e:
+        code = e.response.status_code
+        if code == 404:
+            return await _whats_wrong_fallback(
+                "This homeCore is older than 0.1.133 and has no diagnostics report; "
+                "this is from plugin health and alerts only."
+            )
+        if code == 403:
+            return await _whats_wrong_fallback(
+                "homeCore's diagnostics report is for admins and this key isn't one; "
+                "this is from plugin health and alerts only."
+            )
+        raise
+    if not isinstance(d, dict):
+        return {"summary": [], "raw": d}
+    return _digest(d)
+
+
+def _digest(d: dict) -> dict:
+    out: dict = {"summary": d.get("summary") or []}
+    core = d.get("core")
+    if isinstance(core, dict):
+        out["core"] = {k: core.get(k) for k in ("version", "uptime_secs") if k in core}
+    plugins = [p for p in d.get("plugins") or [] if isinstance(p, dict)]
+    rows = [{"name": p.get("name"), **_health_row(p)} for p in plugins]
+    bad = [
+        r
+        for r in rows
+        if r["health"] not in (None, "ok")
+        or r["problems"]
+        or (r["enabled"] is not False and r["status"] not in (None, *_OK_STATUSES))
+    ]
+    bad.sort(key=lambda r: _STATE_RANK.get(r["health"], 2))
+    if bad:
+        out["plugins"] = bad
+
+    broker = d.get("broker")
+    if isinstance(broker, dict):
+        b: dict = {"available": broker.get("available")}
+        if broker.get("knocked_off"):
+            b["knocked_off"] = broker["knocked_off"][:_KEEP]
+        deny = broker.get("deny")
+        if isinstance(deny, dict) and (deny.get("entries") or deny.get("enforced") is False):
+            b["deny"] = {
+                "enforced": deny.get("enforced"),
+                "entries": (deny.get("entries") or [])[:_KEEP],
+            }
+        if len(b) > 1 or b["available"] is False:
+            out["broker"] = b
+
+    commands = d.get("commands")
+    if isinstance(commands, dict):
+        c = {k: _first(commands.get(k)) for k in ("failed", "unconfirmed") if commands.get(k)}
+        if c:
+            out["commands"] = c
+
+    silent = [s for s in d.get("silent_devices") or [] if isinstance(s, dict)]
+    if silent:
+        out["silent_devices"] = [
+            {"plugin_id": s.get("plugin_id"), **_first(s.get("devices"), 5)} for s in silent
+        ]
+
+    for key in ("rule_steps", "restarts"):
+        if d.get(key):
+            out[key] = _first(d[key])
+
+    logs = d.get("logs")
+    if isinstance(logs, dict) and (logs.get("counts") or logs.get("recent")):
+        out["logs"] = {
+            "counts": logs.get("counts"),
+            # Newest first, as homeCore sends them.
+            "recent": (logs.get("recent") or [])[:5],
+        }
+    if d.get("generated_at"):
+        out["generated_at"] = d["generated_at"]
+    return out
+
+
+async def _whats_wrong_fallback(note: str) -> dict:
+    health, alerts = await asyncio.gather(plugin_health(), _alerts_or_none())
+    summary = []
+    for r in health["attention"]:
+        problems = r["problems"] or r["notices"]
+        said = "; ".join(str(x.get("message")) for x in problems if x.get("message"))
+        state = r["health"] if r["health"] not in (None, "ok") else r["status"]
+        summary.append(f"{r['plugin_id']} is {state}" + (f": {said}" if said else ""))
+    out: dict = {"note": note, "summary": summary}
+    if health["attention"]:
+        out["plugins"] = health["attention"]
+    out["plugins_ok"] = health["ok"]
+    if isinstance(alerts, list) and alerts:
+        summary.append(f"{len(alerts)} alert{'s' if len(alerts) != 1 else ''} raised")
+        out["alerts"] = _first(alerts)
+    return out
+
+
+async def _alerts_or_none() -> Any:
+    try:
+        got = await client().get("/alerts")
+    except httpx.HTTPError:
+        return None
+    if isinstance(got, dict):
+        got = got.get("alerts", [])
+    return got
 
 
 async def list_alerts() -> Any:
