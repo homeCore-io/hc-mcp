@@ -253,6 +253,8 @@ def test_plugin_logs_filter_on_the_server():
         "target": None,
         "since": "2026-11-21T10:00:00Z",
         "limit": 20,
+        "q": None,
+        "persisted": None,
     }
 
 

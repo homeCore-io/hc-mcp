@@ -177,10 +177,22 @@ TOOLS: tuple[ToolSpec, ...] = (
              step=_fixed("Read the plugin's log")),
     ToolSpec("find_recent_errors", troubleshooting.find_recent_errors, admin_only=True, chat=False,
              step=_fixed("Looked for errors")),
+    ToolSpec("log_summary", troubleshooting.log_summary, admin_only=True, chat=False,
+             step=_fixed("Read what the log keeps saying")),
     ToolSpec("broker_diagnose", system.broker_diagnose, scopes=("plugins:read",),
              step=_fixed("Checked the plugins' connections")),
+    # Admins only. broker_deny lists freely and gates add/remove itself on
+    # HC_MCP_ALLOW_WRITE=broker (system.BROKER_WRITE), so it stays a read here.
+    ToolSpec("broker_connections", system.broker_connections, admin_only=True, chat=False,
+             step=_fixed("Checked who is connected to the broker")),
+    ToolSpec("broker_deny", system.broker_deny, admin_only=True, chat=False,
+             step=_fixed("Checked the broker's deny list")),
     ToolSpec("plugin_health", diagnosis.plugin_health, scopes=("plugins:read",),
              step=_fixed("Checked how the plugins are doing")),
+    # Falls back to plugin health and alerts when /diagnostics is missing or
+    # refused (it is for admins), so it is safe to offer in chat.
+    ToolSpec("whats_wrong", diagnosis.whats_wrong, scopes=("plugins:read",),
+             step=_fixed("Checked what's wrong"), running="Checking what's wrong"),
     ToolSpec("list_alerts", diagnosis.list_alerts, scopes=("devices:read",),
              step=_count("alerts")),
     ToolSpec("audit_log", diagnosis.audit_log, scopes=("audit:read",),

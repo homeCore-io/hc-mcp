@@ -27,6 +27,10 @@ the app. The pieces:
   tools `show_devices` and `suggest_replies` are chat only (scenes, rooms and
   rotations are on both since 2026-11-21); the log tools are MCP only, since
   homeCore serves logs to admins and the plugin's key is never one.
+  `broker_connections` and `broker_deny` are MCP only for the same reason;
+  `broker_deny` lists freely and gates `add` / `remove` itself on
+  `HC_MCP_ALLOW_WRITE=broker`, a category of the MCP server alone. `whats_wrong`
+  is on both: without an admin's key it falls back to plugin health and alerts.
 - **The chat loop** (`hc_mcp/chat.py`) asks the model, runs the tools it calls,
   and asks again, at most 12 rounds. The model sees only the tools whose
   category is on in the settings and whose scopes the person asking holds (and
