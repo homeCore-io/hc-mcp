@@ -186,7 +186,7 @@ async def broker_deny(
     Use it after ``broker_connections`` shows a stray connection knocking
     a plugin off. Checked at login: a connection already up stays until it
     reconnects (a knocking one does within seconds). homeCore's own
-    connection is never refused. Kept in memory: a restart clears it. If
+    connection is never refused. Kept on disk: it outlasts a restart. If
     ``enforced`` is false the broker asks for no logins and refuses
     nothing. Core 0.1.133 or later, admins only.
 
