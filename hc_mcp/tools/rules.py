@@ -32,16 +32,57 @@ async def get_rule(rule_id: str) -> dict:
     return await client().get_automation(rule_id)
 
 
+#: A step in one of these did not plainly work.
+_STEP_TROUBLE = {"warning", "error"}
+_CONFIRM_TROUBLE = {"unconfirmed", "failed", "pending"}
+
+
+def _step_problems(run: dict) -> list[dict]:
+    out = []
+    for a in run.get("actions") or []:
+        if not isinstance(a, dict):
+            continue
+        outcome = a.get("outcome") if isinstance(a.get("outcome"), dict) else {}
+        status = outcome.get("status")
+        confirmation = a.get("confirmation")
+        if status in _STEP_TROUBLE or confirmation in _CONFIRM_TROUBLE:
+            p = {
+                "index": a.get("index"),
+                "description": a.get("description"),
+                "status": status,
+                "confirmation": confirmation,
+                "message": outcome.get("message"),
+            }
+            out.append({k: v for k, v in p.items() if v is not None})
+    return out
+
+
 async def rule_firings(rule_id: str, limit: int | None = None) -> list[dict]:
     """Recent fire history for an automation, oldest first. Each entry
     shows trigger match, per-condition outcome, and which actions ran.
-    Useful when diagnosing "the rule never fires".
+    Useful when diagnosing "the rule never fires", and "it ran but nothing
+    happened".
+
+    Each action step has an outcome (``ok``, ``error``, ``skipped``,
+    ``warning``) and, when it sent a device a command, ``confirmation``
+    (core 0.1.133): ``confirmed`` (the device changed), ``unconfirmed``
+    (no change followed within 5 s: the command was likely lost),
+    ``failed`` (the plugin said it failed) or ``pending`` (under 5 s ago).
+    A run with any step that warned, failed or wasn't confirmed carries
+    ``step_problems`` listing those steps and their messages; for those,
+    check ``whats_wrong`` or ``plugin_health`` for the device's plugin.
 
     homeCore keeps the last 20 runs of each rule; ``limit`` keeps only
     the newest N of those."""
     runs = await client().automation_history(rule_id)
     if limit is not None and isinstance(runs, list):
         runs = runs[-limit:] if limit > 0 else []
+    if isinstance(runs, list):
+        marked = []
+        for run in runs:
+            problems = _step_problems(run) if isinstance(run, dict) else []
+            marked.append({**run, "step_problems": problems} if problems else run)
+        runs = marked
     return runs
 
 

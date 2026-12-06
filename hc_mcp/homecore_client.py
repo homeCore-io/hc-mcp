@@ -171,11 +171,15 @@ class HomeCoreClient:
         target: str | None = None,
         since: str | None = None,
         limit: int | None = None,
+        q: str | None = None,
+        persisted: bool | None = None,
     ) -> dict:
         """GET /logs: the newest matching lines of homeCore's log ring,
         oldest first, as ``{count, lines}``. ``level`` is a minimum;
         ``plugin_id`` is exact (that plugin's process only); ``target`` a
-        module prefix; ``since`` an RFC 3339 time. Admins only."""
+        module prefix; ``since`` an RFC 3339 time; ``q`` a substring of the
+        message and ``persisted`` the log kept on disk rather than the ring
+        (both core 0.1.133; an older core ignores them). Admins only."""
         return await self.get(
             "/logs",
             level=level,
@@ -183,7 +187,35 @@ class HomeCoreClient:
             target=target,
             since=since,
             limit=limit,
+            q=q or None,
+            persisted="true" if persisted else None,
         )
+
+    async def logs_summary(self, since_secs: int | None = None, level: str | None = None) -> dict:
+        """GET /logs/summary (core 0.1.133): log lines grouped by level,
+        target and message, with counts, as ``{window_secs, groups}``."""
+        return await self.get("/logs/summary", since_secs=since_secs, level=level)
+
+    async def diagnostics(self) -> dict:
+        """GET /diagnostics (core 0.1.133): what is wrong, in one reply."""
+        return await self.get("/diagnostics")
+
+    async def broker_connections(self) -> dict:
+        """GET /broker/connections (core 0.1.133): live and recent broker
+        connections and the client ids being knocked off. Admins only."""
+        return await self.get("/broker/connections")
+
+    async def broker_deny_list(self) -> dict:
+        """GET /broker/deny (core 0.1.133): ``{enforced, entries}``."""
+        return await self.get("/broker/deny")
+
+    async def broker_deny_add(self, body: dict) -> dict:
+        """POST /broker/deny: refuse matching logins for a while."""
+        return await self.send("POST", "/broker/deny", body)
+
+    async def broker_deny_remove(self, deny_id: str) -> dict:
+        """DELETE /broker/deny/{id}."""
+        return await self.send("DELETE", f"/broker/deny/{seg(deny_id)}")
 
     # ── Writes ─────────────────────────────────────────────────────────────
     async def send_plugin_command(

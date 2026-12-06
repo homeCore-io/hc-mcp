@@ -14,7 +14,8 @@ async def list_plugins() -> list[dict]:
     out (`ok`, `degraded`, `failing`) with the problems behind it, such
     as being knocked off homeCore's broker by another connection under
     its id, not running, or the plugin's own error. `status` only says
-    the process is alive: when devices ignore commands, read `health`."""
+    the process is alive: when devices ignore commands, read `health`, or
+    start with `whats_wrong`, which covers every plugin and more."""
     return await client().list_plugins()
 
 
