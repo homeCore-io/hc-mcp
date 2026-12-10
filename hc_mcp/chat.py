@@ -766,6 +766,15 @@ def decision_id(preview: dict) -> str:
 
 def _failure(exc: Exception) -> str:
     if isinstance(exc, httpx.HTTPStatusError):
+        if exc.response.status_code == 401:
+            # Not the Claude API key, which the model has otherwise taken it
+            # for: the key homeCore gives this plugin when it starts.
+            return (
+                "homeCore turned down the assistant's own access to the house: the "
+                "key homeCore gives the assistant when it starts, not the Claude API "
+                "key (that one works, or there would be no reply). Restarting the "
+                "Assistant from its plugin page gets it a new one."
+            )
         body = (exc.response.text or "").strip()
         return f"homeCore said {exc.response.status_code}" + (f": {body[:300]}" if body else "")
     if isinstance(exc, httpx.HTTPError):

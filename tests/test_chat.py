@@ -432,3 +432,19 @@ def test_a_reply_that_never_has_words_says_so():
     out, _ctx, *_ = run_turn([{"thinking": "a"}, {"thinking": "b"}])
     notices = [p["text"] for p in out["turn"]["parts"] if p["kind"] == "notice"]
     assert notices and "stopped without an answer" in notices[0]
+
+
+def test_a_refused_homecore_key_is_not_called_the_claude_key():
+    # 0.3.0's first start: homeCore deleted the key it gave the plugin, and the
+    # model told the person their (working) Claude API key was invalid.
+    import httpx
+
+    from hc_mcp.chat import _failure
+
+    req = httpx.Request("GET", "http://127.0.0.1:8080/api/v1/plugins")
+    res = httpx.Response(401, request=req, text='{"error":"invalid API key"}')
+    said = _failure(httpx.HTTPStatusError("401", request=req, response=res))
+    assert "not the Claude API key" in said
+    assert "Restarting the Assistant" in said
+    res = httpx.Response(404, request=req, text="no such device")
+    assert _failure(httpx.HTTPStatusError("404", request=req, response=res)).startswith("homeCore said 404")
