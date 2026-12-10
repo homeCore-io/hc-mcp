@@ -35,11 +35,13 @@ The crate is not on crates.io.
   ```
 
 Check `sdk/rust/README.md` for the current method before you start.
+`device_id` and `local_id` need an SDK newer than 0.6.9.
 
 ## Start from the template
 
 Copy `plugins/hc-plugin-template` to `plugins/hc-<name>`, rename the crate,
-binary and plugin id (`plugin.<name>`), and add it to the workspace `members`
+binary and plugin id (`plugin.<name>`, with `-` and never `_`, or the SDK
+refuses to make device ids), and add it to the workspace `members`
 in the root `Cargo.toml`. The release derives the plugin id from the binary
 name (`hc-<name>` becomes `plugin.<name>`), so keep them matched. The
 template's `src/main.rs` comments are the startup contract; its `config.rs`
@@ -203,7 +205,10 @@ async fn run(config_path: &str) -> Result<()> {
         // Dropping `tx` here ends the command loop below, so the process exits.
     });
 
-    let id = "demo_lamp";
+    // The local id comes from the device's permanent identity (a made-up
+    // serial here), never its name. device_id adds the instance: demo.a1b2c3.
+    let local = plugin_sdk_rs::local_id(&["A1B2C3"]).context("no usable local id")?;
+    let id = &publisher.device_id(&local)?; // an error for an invalid local id
     publisher
         .register_device_full(id, "Demo Lamp", Some("light"), None, None)
         .await?;
@@ -363,6 +368,10 @@ What to notice:
 - `register_device_full` and `subscribe_commands` are separate calls.
   Forgetting the second is the classic first bug: state updates, commands go
   nowhere.
+- The device id comes from `publisher.device_id`, never a formatted string,
+  so its topics are in the plugin's branch
+  (`homecore/devices/demo/a1b2c3/cmd`), where the broker lets only this
+  plugin write.
 - Commands arrive on a synchronous callback. Hand them to a channel so slow
   device I/O never stalls the MQTT loop.
 - The SDK answers `api_access` itself (since 0.6.5) and keeps the grant:
@@ -386,6 +395,7 @@ What to notice:
 | Handles (take before the loop) | `client.device_publisher()`, `client.notices()` |
 | Management | `client.enable_management(heartbeat_secs, Some(version), Some(config_path), log_handle)` returns a `ManagementHandle` |
 | Event loop | `client.run_managed(on_command, mgmt)`; `run_managed_with_state` for reading other devices |
+| Device id | `publisher.device_id(local)?` (or `client.device_id`); `plugin_sdk_rs::local_id(&[hub, serial])` → `Option<String>`, `None` rather than cut past 64 |
 | Register | `register_device_full(id, name, Some(device_type), area, capabilities)`; `register_device_typed`; `register_device_detailed` with `DeviceHardware` |
 | Schema | `register_device_schema(id, &DeviceSchema)` or `register_device_schema_json(id, &Value)`; `device_actions::with_actions(&schema, actions)` adds device actions |
 | Subscribe to commands | `subscribe_commands(id)` |
@@ -404,7 +414,7 @@ What to notice:
 | Own screens | `ui::find_dir(env!("CARGO_MANIFEST_DIR"))` then `.with_ui_dir(dir, version)` |
 | Pictures it keeps | `.with_files_dir(dir)` (Rust only) |
 | Files sent to an action | automatic; the action gets a local `file_path` param (Rust only) |
-| Other devices | `subscribe_state`, `subscribe_availability` + `with_availability_handler`, `subscribe_schema` + `with_schema_handler` |
+| Other devices | `subscribe_state`, `subscribe_availability` + `with_availability_handler`, `subscribe_schema` + `with_schema_handler`; command one through the API (`devices:command`), never its topics |
 | Stop | `.with_stop_handler(\|\| async { .. })`; the SDK handles SIGTERM itself |
 | Log forwarding | `mqtt_log_layer::MqttLogLayer::new()`, then `handle.connect(client.mqtt_client(), plugin_id, level)` |
 | House location | `plugin_sdk_rs::house_location()`, `wait_house_location(timeout)` |

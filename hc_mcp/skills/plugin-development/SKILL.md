@@ -46,6 +46,8 @@ installable from it.
   `plugins/hc-<name>`, rename the crate, binary and plugin id
   (`plugin.<name>`), and add it to the workspace members. Read its
   `src/main.rs` top to bottom; the comments are the startup contract.
+- **Name it with `-`, never `_`** (`plugin.my-lamp`). A plugin id with `_`
+  has no instance, so the SDK refuses to make its device ids.
 - **Other languages:** start from the minimal plugin in the language
   reference.
 - Larger examples: `plugins/hc-wled` (alerts, uploads, named numbers,
@@ -88,6 +90,39 @@ read config (argv[1]) → logging → connect → enable management
   exit when the homeCore that started them is gone (`HOMECORE_SUPERVISED`).
 
 ## 4. Devices: register, publish, command
+
+**Device ids.** A device id is `<instance>.<local id>`: the instance is the
+plugin as homeCore installed it (`plugin.hue` is `hue`), the local id is the
+plugin's. Build every id with the SDK, never by formatting a string:
+
+| SDK | Device id | Local id from parts |
+|---|---|---|
+| Rust | `publisher.device_id(local)?` | `plugin_sdk_rs::local_id(&[hub, serial])` |
+| Python | `self.device_id(local)` | `local_id(hub, serial)` |
+| JavaScript | `this.deviceId(local)` | `localId([hub, serial])` |
+| .NET | `client.DeviceId(local)` | `DeviceIds.LocalId(hub, serial)` |
+
+- A local id is `a-z 0-9 _ -`, at most 64. Take it from the device's
+  **permanent identity** (serial, MAC, a number the hub gave it), never a
+  name, an address or discovery order. Add the hub only when one instance
+  talks to several. Never reuse one. The parts helper gives nothing rather
+  than cut an id short.
+- Topics follow the id: `homecore/devices/<instance>/<local id>/state`,
+  `/cmd`, ... in the plugin's own branch. The SDK builds them.
+- **Another plugin's device is not yours.** Registering it, publishing for
+  it or listening to its commands is refused. Read its state
+  (`subscribe_state`); to command it, go through homeCore's API
+  (`PATCH /api/v1/devices/{id}/state` with `devices:command` in
+  `api_scopes`), as hc-thermostat does.
+
+<!-- TRANSITION(plugin-identity) -->
+A plugin moving devices it registered under ids of its own making
+(`hue_abc`) registers each under its new id naming the old one (Rust
+`DeviceHardware::new().previously(old)` through `register_device_detailed`,
+Python `previous_id=`, JavaScript `previousId`, .NET `previousId:`).
+homeCore renames the device with its automations, history and scenes.
+Register before removing devices that are gone, or the old id is
+unregistered first.
 
 1. **Register** each device with a `device_type` (what it is, never the
    protocol: `light`, `switch`, `sensor`, `thermostat`, `lock`, `cover`,
@@ -337,6 +372,8 @@ See [Contributing](https://homecore.io/docs/development/contributing#contributin
 
 - [ ] Starts cleanly, survives homeCore and the broker restarting, and goes
       offline on SIGTERM.
+- [ ] Every device id comes from the SDK's builder and the device's
+      permanent identity.
 - [ ] Every device has a `device_type` and a schema; choices have named
       options; device actions have sentences.
 - [ ] Shared names and units, converted at the edge, tested at both ends.
