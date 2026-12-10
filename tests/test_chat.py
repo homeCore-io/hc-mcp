@@ -447,4 +447,6 @@ def test_a_refused_homecore_key_is_not_called_the_claude_key():
     assert "not the Claude API key" in said
     assert "Restarting the Assistant" in said
     res = httpx.Response(404, request=req, text="no such device")
-    assert _failure(httpx.HTTPStatusError("404", request=req, response=res)).startswith("homeCore said 404")
+    assert _failure(httpx.HTTPStatusError("404", request=req, response=res)).startswith(
+        "homeCore said 404"
+    )
