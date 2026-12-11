@@ -483,7 +483,18 @@ class Turn:
                     if self.ctx.is_canceled():
                         results.append((call.id, "Stopped by the person; nothing ran.", True))
                         continue
-                    results.append(await self.call(call))
+                    try:
+                        results.append(await self.call(call))
+                    except Canceled:
+                        raise
+                    except Exception as exc:  # noqa: BLE001 - told to the model
+                        # Before the tool itself ran: the security check or
+                        # the confirm card's lookups. Raised, it left this
+                        # reply's tool call unanswered in the chat, and the
+                        # API refused every later message in it.
+                        log.warning("chat: %s failed before it ran: %s", call.name, _failure(exc))
+                        self.stream.end_text()
+                        results.append((call.id, f"Not done: {_failure(exc)}", True))
                 messages.append(self.provider.tool_results_message(results))
                 self.save(chat)
                 if self.ctx.is_canceled():

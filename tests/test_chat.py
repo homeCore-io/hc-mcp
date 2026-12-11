@@ -470,3 +470,37 @@ def test_a_bulk_card_with_different_commands_does_not_name_just_the_first():
     assert not card["prompt"].startswith(("Turn on", "Turn off"))
     labels = [c["label"] for c in card["data"]["choices"]]
     assert "Turn them on" not in labels and "Turn them off" not in labels
+
+
+class DevicesDown(FakeHomeCore):
+    async def list_devices(self):
+        import httpx
+
+        raise httpx.ConnectError("down")
+
+
+def test_a_lookup_that_fails_before_the_card_is_told_not_raised():
+    # homeCore not answering while the card is drawn escaped the turn: the
+    # reply's tool call was left unanswered in the chat, and every later
+    # message in it was refused by the API.
+    out, _ctx, hc, provider, chat = run_turn(
+        [{"tools": [("command_device", {"device_id": "light.lamp", "command": {"on": True}})]},
+         {"text": "homeCore isn't answering."}],
+        settings=Settings(security=True), hc=DevicesDown(),
+    )  # fmt: skip
+    assert "error" not in out
+    assert hc.commands == []
+    result = tool_results(provider, 1)[0]
+    assert result["is_error"] and "didn't answer" in result["content"]
+    assert [m["role"] for m in chat.api_messages] == ["user", "assistant", "user", "assistant"]
+
+
+def test_a_security_check_that_refuses_is_told_not_raised():
+    # An unknown rotation makes the security check raise PermissionError.
+    out, _ctx, hc, provider, chat = run_turn(
+        [{"tools": [("play_rotation", {"rotation_id": "nope"})]}, {"text": "No such one."}]
+    )
+    assert "error" not in out
+    assert hc.commands == []
+    assert tool_results(provider, 1)[0]["is_error"]
+    assert [m["role"] for m in chat.api_messages] == ["user", "assistant", "user", "assistant"]
