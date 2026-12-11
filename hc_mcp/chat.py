@@ -631,7 +631,10 @@ class Turn:
             else:
                 entries = args.get("commands", [])
                 ids = [e.get("device_id") for e in entries]
-                command = entries[0].get("command", {}) if entries else {}
+                # Named by what they do only when they all do the same: the
+                # first one's words ("Turn them on") were a yes to the rest.
+                each = [e.get("command", {}) for e in entries]
+                command = each[0] if each and all(c == each[0] for c in each) else {}
             by_id = {d.get("device_id"): d for d in await client().list_devices()}
             devices = [by_id.get(i) or {"device_id": i, "name": i} for i in ids]
             preview = command_preview(command, devices)

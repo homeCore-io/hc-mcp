@@ -21,7 +21,7 @@ from hc_mcp.settings import Settings
 
 
 def run_turn(script, *, caller=ADMIN, settings=None, answers=(), text="hi", hc=None,
-             provider=None, chat=None):  # fmt: skip
+             provider=None, chat=None, units=None):  # fmt: skip
     hc = hc or FakeHomeCore()
     ctx = FakeCtx(caller=caller)
     for a in answers:
@@ -34,6 +34,7 @@ def run_turn(script, *, caller=ADMIN, settings=None, answers=(), text="hi", hc=N
         settings=settings or Settings(),
         caller=caller,
         chat=chat,
+        units=units,
     )
 
     async def go():
@@ -450,3 +451,22 @@ def test_a_refused_homecore_key_is_not_called_the_claude_key():
     assert _failure(httpx.HTTPStatusError("404", request=req, response=res)).startswith(
         "homeCore said 404"
     )
+
+
+# ── found in the bug hunt ───────────────────────────────────────────────────
+
+
+def test_a_bulk_card_with_different_commands_does_not_name_just_the_first():
+    # "Turn on 2 devices" for a batch that turns one on and the other off
+    # was a yes to something other than what ran.
+    cmds = {"commands": [{"device_id": "light.lamp", "command": {"on": True}},
+                         {"device_id": "switch.gate", "command": {"on": False}}]}  # fmt: skip
+    _out, ctx, _hc, *_ = run_turn(
+        [{"tools": [("bulk_command", cmds)]}, {"text": "."}],
+        settings=Settings(security=True),
+        answers=[{"choice": "go"}],
+    )
+    card = ctx.of("awaiting_user")[0]
+    assert not card["prompt"].startswith(("Turn on", "Turn off"))
+    labels = [c["label"] for c in card["data"]["choices"]]
+    assert "Turn them on" not in labels and "Turn them off" not in labels
