@@ -110,6 +110,7 @@ async def touched(tool: str, args: dict) -> list[str]:
             except httpx.HTTPStatusError as e:
                 if e.response.status_code != 404:
                     raise
+        ids |= await _through_scenes_and_rotations(c, ids)
         ids &= secure.keys()
     elif tool in PLUGIN_ACTION_TOOLS:
         ids = await _plugin_action_touches(c, args, secure)
@@ -121,6 +122,23 @@ def _uuid(value: Any) -> uuid.UUID | None:
         return uuid.UUID(str(value))
     except (ValueError, TypeError):
         return None
+
+
+async def _through_scenes_and_rotations(c: Any, names: set[str]) -> set[str]:
+    """The devices an automation reaches through the scenes and rotations it
+    names (``ActivateScenePerMode``, ``PlayFromRotation``): a rule that runs
+    the lock's scene changes the lock as surely as one that sets it."""
+    wanted = {u for u in (_uuid(n) for n in names) if u is not None}
+    if not wanted:
+        return set()
+    out: set[str] = set()
+    for scene in await c.list_scenes():
+        if _uuid(scene.get("id")) in wanted:
+            out |= set(scene.get("states") or {})
+    for rotation in await c.list_rotations():
+        if _uuid(rotation.get("id")) in wanted and rotation.get("device_id"):
+            out.add(rotation["device_id"])
+    return out
 
 
 def same_id(a: Any, b: Any) -> bool:
