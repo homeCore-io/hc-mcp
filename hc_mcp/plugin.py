@@ -79,6 +79,9 @@ NO_ACCESS = (
 )
 NO_CALLER = "homeCore didn't say who is asking, so the assistant can't answer. Update homeCore."
 NOT_ADMIN = "Only an admin can change the assistant's settings."
+CHAT_BUSY = (
+    "This chat is still answering in another window. Wait for that reply, or start a new chat."
+)
 
 #: How long a chat waits for REST access that has not arrived yet.
 ACCESS_WAIT_SECS = 5.0
@@ -216,6 +219,9 @@ class AssistantPlugin(PluginBase):
         self._settings: SettingsStore | None = None
         self._chats: ChatStore | None = None
         self._last_prune = 0.0
+        #: Chats being answered now, by (owner, chat id).
+        self._answering: set[tuple[str, str]] = set()
+        self._answering_lock = threading.Lock()
         self._connected_at = time.monotonic()
         self._forwarding_logs = False
 
@@ -396,10 +402,26 @@ class AssistantPlugin(PluginBase):
         self._prune()
         keep = settings.retention_days() > 0
         chat_id = params.get("chat_id")
-        chat = self.chats.get(owner, chat_id) if valid_chat_id(chat_id) else None
-        if chat is None:
-            chat = Chat(id=new_chat_id(), owner=owner)
+        if not valid_chat_id(chat_id):
+            chat_id = new_chat_id()
+        # One message at a time per chat: a second, from the same chat open
+        # in another window, would read it as it was and save over the first.
+        key = (owner, chat_id)
+        with self._answering_lock:
+            busy = key in self._answering
+            if not busy:
+                self._answering.add(key)
+        if busy:
+            ctx.error(CHAT_BUSY)
+            return
+        try:
+            chat = self.chats.get(owner, chat_id) or Chat(id=new_chat_id(), owner=owner)
+            self._answer(ctx, provider, settings, access, chat, text, params, keep)
+        finally:
+            with self._answering_lock:
+                self._answering.discard(key)
 
+    def _answer(self, ctx, provider, settings, access, chat, text, params, keep) -> None:
         turn = Turn(
             ctx=ctx,
             provider=provider,
