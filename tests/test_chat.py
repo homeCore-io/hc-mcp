@@ -504,3 +504,16 @@ def test_a_security_check_that_refuses_is_told_not_raised():
     assert hc.commands == []
     assert tool_results(provider, 1)[0]["is_error"]
     assert [m["role"] for m in chat.api_messages] == ["user", "assistant", "user", "assistant"]
+
+
+class CutOff(FakeProvider):
+    async def reply(self, **kw):
+        got = await super().reply(**kw)
+        got.stop = chat_mod.MAX_TOKENS
+        return got
+
+
+def test_a_reply_cut_off_at_max_tokens_says_so():
+    out, *_ = run_turn([], provider=CutOff([{"text": "The lights in the kitchen are"}]))
+    notices = [p["text"] for p in out["turn"]["parts"] if p["kind"] == "notice"]
+    assert notices and "cut off" in notices[0]

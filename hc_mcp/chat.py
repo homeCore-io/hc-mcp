@@ -449,6 +449,12 @@ class Turn:
                     self.stream.notice("Claude declined to answer that.")
                     break
                 if not reply.tool_calls:
+                    if reply.stop == MAX_TOKENS:
+                        # Without this, a reply cut off mid-sentence ended
+                        # there as if that were all.
+                        log.warning("chat: reply cut off at max_tokens")
+                        self.stream.notice("The reply ran too long and was cut off.")
+                        break
                     if has_words(reply.content):
                         break
                     # It looked things up, then stopped without a word: the
