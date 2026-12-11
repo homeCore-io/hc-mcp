@@ -562,3 +562,23 @@ def test_events_show_a_person_no_more_than_their_own_scopes(tool, args):
     assert "4321" not in content
     assert "plugin_heartbeat" not in content
     assert "device_state_changed" in content
+
+
+def test_a_rule_editor_is_not_told_they_cant_run_scenes():
+    # A rule editor may run scenes but not command devices; the prompt said
+    # they could do neither, so the model refused the scene it was offered.
+    from hc_mcp import registry
+
+    editor = {**READ_ONLY, "role": "rule_editor",
+              "scopes": [*READ_ONLY["scopes"], "scenes:run", "automations:write"]}  # fmt: skip
+    tools = registry.for_chat(scopes=editor["scopes"], role="rule_editor",
+                              enabled=Settings().enabled_categories())  # fmt: skip
+    assert "run_scene" in {t.name for t in tools}
+    prompt = system_prompt(caller=editor, tools=tools, settings=Settings(), units=None)
+    assert "control devices" in prompt
+    assert "run scenes" not in prompt
+    # Someone with neither is told the same as before.
+    tools = registry.for_chat(scopes=READ_ONLY["scopes"], role="read_only",
+                              enabled=Settings().enabled_categories())  # fmt: skip
+    prompt = system_prompt(caller=READ_ONLY, tools=tools, settings=Settings(), units=None)
+    assert "control devices or run scenes (not allowed for their account)" in prompt

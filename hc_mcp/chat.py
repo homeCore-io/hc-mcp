@@ -114,16 +114,22 @@ def system_prompt(
     role = (caller.get("role") or "user").replace("_", " ")
     offered = {t.name for t in tools}
     cannot = []
-    if "command_device" not in offered:
-        cannot.append(
-            "control devices or run scenes ("
-            + (
-                "not allowed for their account"
-                if "devices:command" not in (caller.get("scopes") or [])
-                else "turned off in the assistant's settings"
-            )
-            + ")"
-        )
+    held = caller.get("scopes") or []
+
+    def why(scope: str) -> str:
+        if scope not in held:
+            return "not allowed for their account"
+        return "turned off in the assistant's settings"
+
+    # A rule editor runs scenes without commanding devices, and a device
+    # operator the other way round: each is told only what they lack.
+    devices, scenes = "command_device" in offered, "run_scene" in offered
+    if not devices and not scenes:
+        cannot.append(f"control devices or run scenes ({why('devices:command')})")
+    elif not devices:
+        cannot.append(f"control devices ({why('devices:command')})")
+    elif not scenes:
+        cannot.append(f"run scenes ({why('scenes:run')})")
     if "create_rule" not in offered:
         cannot.append(
             "make or change automations ("
