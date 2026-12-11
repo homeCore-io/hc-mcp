@@ -286,3 +286,12 @@ def test_missing_access_is_mentioned_only_once_it_is_late(made, monkeypatch):
     )
     p._refresh_notices()
     assert "no_rest_access" in p.notices._notices
+
+
+def test_data_dir_under_another_id_is_its_own(tmp_path, monkeypatch):
+    # homeCore can run a package under another id (a publisher's own build
+    # installed beside the registry's); its data stays beside its versions.
+    monkeypatch.delenv("HC_MCP_DATA_DIR", raising=False)
+    cfg = tmp_path / "plugins" / "plugin.mcp-2" / "0.1.1" / "config.toml"
+    own = {"homecore": {"plugin_id": "plugin.mcp-2"}}
+    assert data_dir_for(str(cfg), own) == str(tmp_path / "plugins" / "plugin.mcp-2" / "data")

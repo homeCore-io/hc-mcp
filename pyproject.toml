@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "hc-mcp"
-version = "0.1.14"
+version = "0.1.15"
 description = "A chat in homeCore: ask about the house and set up automations, using Claude"
 readme = "README.md"
 license = { text = "MIT OR Apache-2.0" }
@@ -59,6 +59,8 @@ id = "plugin.mcp"
 name = "Assistant"
 entrypoint = "hc_mcp.plugin"
 category = "Tools"
+# One per house: homeCore installs no second copy of it.
+single_instance = true
 
 [tool.ruff]
 line-length = 100
