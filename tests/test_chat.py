@@ -517,3 +517,17 @@ def test_a_reply_cut_off_at_max_tokens_says_so():
     out, *_ = run_turn([], provider=CutOff([{"text": "The lights in the kitchen are"}]))
     notices = [p["text"] for p in out["turn"]["parts"] if p["kind"] == "notice"]
     assert notices and "cut off" in notices[0]
+
+
+def test_the_device_card_says_temperatures_in_the_persons_units():
+    hc = FakeHomeCore()
+    hc.devices.append({"device_id": "t.hall", "name": "Hall", "area": "Hall",
+                       "device_type": "thermostat", "available": True,
+                       "attributes": {"temperature": 20.0}})  # fmt: skip
+    _out, ctx, *_ = run_turn(
+        [{"tools": [("show_devices", {"title": "Temps", "device_ids": ["t.hall"]})]},
+         {"text": "."}],
+        hc=hc, units="F",
+    )  # fmt: skip
+    card = next(i for i in ctx.of("item_add") if i["kind"] == "devices")
+    assert card["rows"][0]["state"] == "68.0 °F"

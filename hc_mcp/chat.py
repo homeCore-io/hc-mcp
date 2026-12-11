@@ -602,7 +602,7 @@ class Turn:
 
     async def _show_devices(self, call: ToolCall, args: dict) -> tuple[str, str, bool]:
         try:
-            card = await house.show_devices(**args)
+            card = await house.device_card(**args, units=self.units)
         except Exception as exc:  # noqa: BLE001
             return (call.id, f"It failed: {_failure(exc)}", True)
         if card["rows"]:
