@@ -582,3 +582,18 @@ def test_a_rule_editor_is_not_told_they_cant_run_scenes():
                               enabled=Settings().enabled_categories())  # fmt: skip
     prompt = system_prompt(caller=READ_ONLY, tools=tools, settings=Settings(), units=None)
     assert "control devices or run scenes (not allowed for their account)" in prompt
+
+
+@pytest.mark.parametrize(
+    "tool,title",
+    [("play_rotation", "Play Lamp moods"), ("skip_rotation", "Skip ahead in Lamp moods")],
+)
+def test_a_rotation_card_says_what_it_does(tool, title):
+    # It fell through to another plugin's action: "Run an action on a plugin".
+    _out, ctx, hc, *_ = run_turn(
+        [{"tools": [(tool, {"rotation_id": "0b5a1f1e-0000-4000-8000-00000000a1a1"})]},
+         {"text": "."}],
+        answers=[{"choice": "go"}],
+    )  # fmt: skip
+    assert ctx.of("awaiting_user")[0]["prompt"] == title
+    assert len(hc.commands) == 1

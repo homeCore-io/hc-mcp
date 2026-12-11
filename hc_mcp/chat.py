@@ -673,6 +673,21 @@ class Turn:
                 {"type": "plain", "title": title},
                 [cancel, {"id": "go", "label": "Run it", "primary": True}],
             )
+        if spec.name in ("play_rotation", "skip_rotation"):
+            # Not another plugin's action, which they fell through to.
+            rotations = await client().list_rotations()
+            rotation = next(
+                (r for r in rotations if security.same_id(r.get("id"), args["rotation_id"])), {}
+            )
+            name = rotation.get("name") or "the rotation"
+            if spec.name == "play_rotation":
+                title, label = f"Play {name}", "Play it"
+            else:
+                title, label = f"Skip ahead in {name}", "Skip it"
+            return (
+                {"type": "plain", "title": title},
+                [cancel, {"id": "go", "label": label, "primary": True}],
+            )
         if spec.name in ("create_rule", "update_rule"):
             rule = args.get("rule") or {}
             explain = explain or {}
