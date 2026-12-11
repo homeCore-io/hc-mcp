@@ -531,3 +531,34 @@ def test_the_device_card_says_temperatures_in_the_persons_units():
     )  # fmt: skip
     card = next(i for i in ctx.of("item_add") if i["kind"] == "devices")
     assert card["rows"][0]["state"] == "68.0 °F"
+
+
+class EventsHomeCore(FakeHomeCore):
+    async def list_events(self, limit=50, event_type=None, device_id=None):
+        return [
+            {"seq": 3, "event_type": "device_command_sent", "device_id": "lock.front",
+             "event": {"type": "device_command_sent", "device_id": "lock.front",
+                       "command": {"action": "set_code", "code": "4321"},
+                       "correlation_id": "c-1"}},
+            {"seq": 2, "event_type": "plugin_heartbeat",
+             "event": {"type": "plugin_heartbeat", "plugin_id": "plugin.lock"}},
+            {"seq": 1, "event_type": "device_state_changed", "device_id": "light.lamp",
+             "event": {"type": "device_state_changed", "device_id": "light.lamp",
+                       "correlation_id": "c-1"}},
+        ]  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "tool,args", [("recent_events", {}), ("correlation_trace", {"correlation_id": "c-1"})]
+)
+def test_events_show_a_person_no_more_than_their_own_scopes(tool, args):
+    # The events are read with the plugin's key, which may command devices
+    # and read plugins, so homeCore shows it a lock's new code whole. A
+    # read-only person is shown it masked by homeCore, so must be here too.
+    _out, _ctx, _hc, provider, _ = run_turn(
+        [{"tools": [(tool, args)]}, {"text": "."}], caller=READ_ONLY, hc=EventsHomeCore()
+    )
+    content = tool_results(provider, 1)[0]["content"]
+    assert "4321" not in content
+    assert "plugin_heartbeat" not in content
+    assert "device_state_changed" in content

@@ -598,6 +598,8 @@ class Turn:
         self.stream.update(
             chip, state="done", label=spec.step(args, result) if spec.step else spec.running
         )
+        if spec.name in EVENT_TOOLS:
+            result = events_for(self.caller.get("scopes") or [], result)
         return (call.id, _shape(spec.name, result), False)
 
     async def _show_devices(self, call: ToolCall, args: dict) -> tuple[str, str, bool]:
@@ -808,6 +810,53 @@ def _rule_id(spec: ToolSpec, args: dict, result: Any) -> str | None:
     if spec.name in ("update_rule", "enable_rule", "disable_rule"):
         return args.get("rule_id")
     return None
+
+
+#: Tools that read homeCore's event log.
+EVENT_TOOLS = {"recent_events", "correlation_trace"}
+#: The read scope homeCore wants for each kind of event (its event_access.rs);
+#: any other kind it shows to whoever may read devices, which these tools need.
+_EVENT_SCOPES = {
+    **dict.fromkeys(
+        ("rule_fired", "rule_changed", "rule_removed", "rule_evaluation_failed",
+         "action_failed", "rotation_changed", "rotation_removed", "rotation_advanced",
+         "custom"),
+        "automations:read",
+    ),
+    **dict.fromkeys(("scene_activated", "scene_changed", "scene_removed"), "scenes:read"),
+    **dict.fromkeys(("room_changed", "room_removed", "room_lights_changed"), "areas:read"),
+    **dict.fromkeys(("plugin_heartbeat", "plugin_refused", "plugin_capabilities"),
+                    "plugins:read"),
+}  # fmt: skip
+_COMMAND_EVENTS = {"device_command_sent", "device_command_unconfirmed"}
+
+
+def events_for(scopes: list[str], result: Any) -> Any:
+    """Event-log rows as homeCore would show them to the person asking.
+
+    They are read with the plugin's own key, which may read plugins and
+    command devices, so homeCore shows it events (and a lock's new code in a
+    command, whole) that it masks or leaves out for a person without those.
+    """
+    held = set(scopes)
+    if isinstance(result, dict) and isinstance(result.get("matches"), list):
+        kept = events_for(scopes, result["matches"])
+        return {**result, "matches": kept, "count": len(kept)}
+    if not isinstance(result, list):
+        return result
+    commands = bool(held & {"devices:command", "devices:write"})
+    out = []
+    for row in result:
+        if not isinstance(row, dict):
+            continue
+        kind = row.get("event_type")
+        if _EVENT_SCOPES.get(kind, "devices:read") not in held:
+            continue
+        event = row.get("event")
+        if kind in _COMMAND_EVENTS and not commands and isinstance(event, dict):
+            row = {**row, "event": {**event, "command": "(hidden)"}}
+        out.append(row)
+    return out
 
 
 def _compact_device(d: dict) -> dict:
