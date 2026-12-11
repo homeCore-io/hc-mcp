@@ -466,3 +466,20 @@ def test_list_devices_narrows_by_words_room_and_type():
         assert ids(room="outside") == ["reolink_driveway", "lutron_30"]
         assert ids(device_type="switch") == ["lutron_30"]
         assert len(ids()) == 3
+
+
+SCENE_UUID = "5ce0e000-0000-4000-8000-00000000c0de"
+
+
+def test_a_scene_named_in_other_capitals_is_still_gated(monkeypatch):
+    # homeCore reads a scene id as a UUID, so it runs the lock's scene however
+    # the id is written; the gate must see the same scene.
+    hc = ToolHomeCore()
+    hc.scenes.append({"id": SCENE_UUID, "name": "Lock up 2", "states": {"lock.front": {}}})
+    monkeypatch.setenv("HC_MCP_ALLOW_WRITE", "device_commands")
+    with using_client(hc):
+        with pytest.raises(PermissionError, match="Front door lock"):
+            run(mcp_tool("run_scene")(scene_id=SCENE_UUID.upper()))
+        with pytest.raises(PermissionError, match="Front door lock"):
+            run(mcp_tool("run_scene")(scene_id=SCENE_UUID.replace("-", "")))
+    assert hc.commands == []

@@ -76,8 +76,10 @@ async def touched(tool: str, args: dict) -> list[str]:
         ids = {e.get("device_id") for e in args.get("commands") or [] if isinstance(e, dict)}
         ids &= secure.keys()
     elif tool == "run_scene":
+        # By UUID, as homeCore reads it, like a rotation's below: a scene id
+        # in capitals matched no scene here and the lock's scene ran.
         scenes = await c.list_scenes()
-        scene = next((s for s in scenes if s.get("id") == args.get("scene_id")), None)
+        scene = next((s for s in scenes if same_id(s.get("id"), args.get("scene_id"))), None)
         ids = set((scene or {}).get("states", {})) & secure.keys()
     elif tool == "play_rotation":
         # The device it plays on: the one named, else the rotation's own.
@@ -119,6 +121,15 @@ def _uuid(value: Any) -> uuid.UUID | None:
         return uuid.UUID(str(value))
     except (ValueError, TypeError):
         return None
+
+
+def same_id(a: Any, b: Any) -> bool:
+    """Whether two ids name the same thing as homeCore reads them: as UUIDs
+    when both are, else exactly."""
+    ua, ub = _uuid(a), _uuid(b)
+    if ua is not None and ub is not None:
+        return ua == ub
+    return a is not None and a == b
 
 
 async def _plugin_action_touches(c: Any, args: dict, secure: dict[str, dict]) -> set[str]:
