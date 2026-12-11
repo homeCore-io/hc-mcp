@@ -174,7 +174,10 @@ def data_dir_for(config_path: str | None, own: dict | None = None) -> str:
     if configured:
         return configured if os.path.isabs(configured) else os.path.join(base, configured)
     version_dir, plugin_dir = base, os.path.dirname(base)
-    if os.path.basename(plugin_dir) == PLUGIN_ID and os.path.basename(version_dir):
+    # Its folder under a runtime is named for its id, which is the package's
+    # unless homeCore runs it under another (a publisher's own build of it).
+    own_id = ((own or {}).get("homecore") or {}).get("plugin_id") or PLUGIN_ID
+    if os.path.basename(plugin_dir) in (PLUGIN_ID, own_id) and os.path.basename(version_dir):
         return os.path.join(plugin_dir, "data")
     return os.path.join(base, "hc-mcp-data")
 

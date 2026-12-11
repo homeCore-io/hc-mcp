@@ -59,6 +59,8 @@ id = "plugin.mcp"
 name = "Assistant"
 entrypoint = "hc_mcp.plugin"
 category = "Tools"
+# One per house: homeCore installs no second copy of it.
+single_instance = true
 
 [tool.ruff]
 line-length = 100
