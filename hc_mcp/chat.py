@@ -449,11 +449,18 @@ class Turn:
                     self._finish()
                     return {"error": str(exc), "reason": exc.reason}
                 self.stream.end_text()
-                messages.append({"role": "assistant", "content": reply.content or _EMPTY})
-
                 if reply.stop == REFUSAL:
+                    # Declined, maybe mid-stream: what came before it is cut
+                    # short (a tool call in it would never be answered, and
+                    # the API refuse the chat from then on), so it is not
+                    # kept, nor, at the first step, the question that was
+                    # declined, which would only be declined again.
+                    log.warning("chat: Claude declined at step %d", round_no + 1)
+                    if round_no == 0:
+                        del messages[start:]
                     self.stream.notice("Claude declined to answer that.")
                     break
+                messages.append({"role": "assistant", "content": reply.content or _EMPTY})
                 if not reply.tool_calls:
                     if reply.stop == MAX_TOKENS:
                         # Without this, a reply cut off mid-sentence ended

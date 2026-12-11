@@ -597,3 +597,28 @@ def test_a_rotation_card_says_what_it_does(tool, title):
     )  # fmt: skip
     assert ctx.of("awaiting_user")[0]["prompt"] == title
     assert len(hc.commands) == 1
+
+
+class RefusesMidStream(FakeProvider):
+    async def reply(self, **kw):
+        got = await super().reply(**kw)
+        got.stop = chat_mod.REFUSAL
+        got.tool_calls = []
+        return got
+
+
+def test_a_refused_reply_is_not_kept_in_the_conversation():
+    # Declined mid-stream, the partial reply (here a tool call nothing will
+    # answer) stayed in the chat: every later message in it was refused by
+    # the API for the unanswered call. The API says to discard it.
+    chat = Chat(id=new_chat_id(), owner="o")
+    out, *_ = run_turn(
+        [], provider=RefusesMidStream([{"text": "Sure,", "tools": [("list_devices", {})]}]),
+        chat=chat,
+    )  # fmt: skip
+    notices = [p["text"] for p in out["turn"]["parts"] if p["kind"] == "notice"]
+    assert notices and "declined" in notices[0]
+    assert chat.api_messages == []
+    # The next message starts clean.
+    _out, _ctx, _hc, provider, _ = run_turn([{"text": "Hi."}], chat=chat, text="hello")
+    assert [m["role"] for m in provider.requests[0]["messages"]] == ["user"]
