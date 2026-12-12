@@ -188,6 +188,21 @@ def test_resuming_or_rewriting_a_lock_automation_counts_for_security():
         assert run(security.touched("create_rule", {"rule": without})) == []
 
 
+def test_a_rule_naming_a_lock_by_its_name_counts_for_security():
+    # homeCore resolves a device's name (or canonical name) in a rule to its
+    # id, so a rule that says "Front door lock" unlocks the lock.
+    hc = RuleHomeCore()
+    hc.devices[3]["canonical_name"] = "entry.front_door_lock"
+    by = lambda ref: {"name": "Open up", "actions": [{"action": {"SetDeviceState": {
+        "device_id": ref, "state": {"locked": False}}}}]}  # fmt: skip
+    with using_client(hc):
+        for ref in ("Front door lock", "front_door_lock", "entry.front_door_lock"):
+            assert run(security.touched("create_rule", {"rule": by(ref)})) == ["Front door lock"], (
+                ref
+            )
+        assert run(security.touched("create_rule", {"rule": by("Floor lamp")})) == []
+
+
 def test_a_rule_that_cannot_be_looked_up_is_not_let_through():
     hc = RuleHomeCore()
     with using_client(hc):

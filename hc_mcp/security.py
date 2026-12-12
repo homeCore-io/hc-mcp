@@ -111,10 +111,33 @@ async def touched(tool: str, args: dict) -> list[str]:
                 if e.response.status_code != 404:
                     raise
         ids |= await _through_scenes_and_rotations(c, ids)
-        ids &= secure.keys()
+        ids = (ids & secure.keys()) | _named(ids, secure)
     elif tool in PLUGIN_ACTION_TOOLS:
         ids = await _plugin_action_touches(c, args, secure)
     return sorted(house.device_label(secure[i]) for i in ids)
+
+
+def _name_key(value: str) -> str:
+    """A name as homeCore's rule resolver compares it
+    (``normalize_name_segment``): lower-case ASCII letters and digits, every
+    run of anything else one ``_``, none at the ends."""
+    raw = "".join(c.lower() if c.isascii() and c.isalnum() else "_" for c in value)
+    return "_".join(p for p in raw.split("_") if p)
+
+
+def _named(strings: set[str], secure: dict[str, dict]) -> set[str]:
+    """The security devices *strings* name the way an automation may: homeCore
+    turns a device's canonical name, name or name override in a rule into its
+    id, so a rule that says "Front door lock" reaches the lock."""
+    keys = {_name_key(s) for s in strings if isinstance(s, str)} - {""}
+    out: set[str] = set()
+    for device_id, d in secure.items():
+        names = (d.get("name"), d.get("name_override"))
+        if d.get("canonical_name") in strings or any(
+            isinstance(n, str) and _name_key(n) in keys for n in names
+        ):
+            out.add(device_id)
+    return out
 
 
 def _uuid(value: Any) -> uuid.UUID | None:
