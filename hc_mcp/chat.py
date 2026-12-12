@@ -114,16 +114,22 @@ def system_prompt(
     role = (caller.get("role") or "user").replace("_", " ")
     offered = {t.name for t in tools}
     cannot = []
-    if "command_device" not in offered:
-        cannot.append(
-            "control devices or run scenes ("
-            + (
-                "not allowed for their account"
-                if "devices:command" not in (caller.get("scopes") or [])
-                else "turned off in the assistant's settings"
-            )
-            + ")"
-        )
+    held = caller.get("scopes") or []
+
+    def why(scope: str) -> str:
+        if scope not in held:
+            return "not allowed for their account"
+        return "turned off in the assistant's settings"
+
+    # A rule editor runs scenes without commanding devices, and a device
+    # operator the other way round: each is told only what they lack.
+    devices, scenes = "command_device" in offered, "run_scene" in offered
+    if not devices and not scenes:
+        cannot.append(f"control devices or run scenes ({why('devices:command')})")
+    elif not devices:
+        cannot.append(f"control devices ({why('devices:command')})")
+    elif not scenes:
+        cannot.append(f"run scenes ({why('scenes:run')})")
     if "create_rule" not in offered:
         cannot.append(
             "make or change automations ("
@@ -443,12 +449,25 @@ class Turn:
                     self._finish()
                     return {"error": str(exc), "reason": exc.reason}
                 self.stream.end_text()
-                messages.append({"role": "assistant", "content": reply.content or _EMPTY})
-
                 if reply.stop == REFUSAL:
+                    # Declined, maybe mid-stream: what came before it is cut
+                    # short (a tool call in it would never be answered, and
+                    # the API refuse the chat from then on), so it is not
+                    # kept, nor, at the first step, the question that was
+                    # declined, which would only be declined again.
+                    log.warning("chat: Claude declined at step %d", round_no + 1)
+                    if round_no == 0:
+                        del messages[start:]
                     self.stream.notice("Claude declined to answer that.")
                     break
+                messages.append({"role": "assistant", "content": reply.content or _EMPTY})
                 if not reply.tool_calls:
+                    if reply.stop == MAX_TOKENS:
+                        # Without this, a reply cut off mid-sentence ended
+                        # there as if that were all.
+                        log.warning("chat: reply cut off at max_tokens")
+                        self.stream.notice("The reply ran too long and was cut off.")
+                        break
                     if has_words(reply.content):
                         break
                     # It looked things up, then stopped without a word: the
@@ -483,7 +502,18 @@ class Turn:
                     if self.ctx.is_canceled():
                         results.append((call.id, "Stopped by the person; nothing ran.", True))
                         continue
-                    results.append(await self.call(call))
+                    try:
+                        results.append(await self.call(call))
+                    except Canceled:
+                        raise
+                    except Exception as exc:  # noqa: BLE001 - told to the model
+                        # Before the tool itself ran: the security check or
+                        # the confirm card's lookups. Raised, it left this
+                        # reply's tool call unanswered in the chat, and the
+                        # API refused every later message in it.
+                        log.warning("chat: %s failed before it ran: %s", call.name, _failure(exc))
+                        self.stream.end_text()
+                        results.append((call.id, f"Not done: {_failure(exc)}", True))
                 messages.append(self.provider.tool_results_message(results))
                 self.save(chat)
                 if self.ctx.is_canceled():
@@ -581,11 +611,13 @@ class Turn:
         self.stream.update(
             chip, state="done", label=spec.step(args, result) if spec.step else spec.running
         )
+        if spec.name in EVENT_TOOLS:
+            result = events_for(self.caller.get("scopes") or [], result)
         return (call.id, _shape(spec.name, result), False)
 
     async def _show_devices(self, call: ToolCall, args: dict) -> tuple[str, str, bool]:
         try:
-            card = await house.show_devices(**args)
+            card = await house.device_card(**args, units=self.units)
         except Exception as exc:  # noqa: BLE001
             return (call.id, f"It failed: {_failure(exc)}", True)
         if card["rows"]:
@@ -631,7 +663,10 @@ class Turn:
             else:
                 entries = args.get("commands", [])
                 ids = [e.get("device_id") for e in entries]
-                command = entries[0].get("command", {}) if entries else {}
+                # Named by what they do only when they all do the same: the
+                # first one's words ("Turn them on") were a yes to the rest.
+                each = [e.get("command", {}) for e in entries]
+                command = each[0] if each and all(c == each[0] for c in each) else {}
             by_id = {d.get("device_id"): d for d in await client().list_devices()}
             devices = [by_id.get(i) or {"device_id": i, "name": i} for i in ids]
             preview = command_preview(command, devices)
@@ -644,6 +679,21 @@ class Turn:
             return (
                 {"type": "plain", "title": title},
                 [cancel, {"id": "go", "label": "Run it", "primary": True}],
+            )
+        if spec.name in ("play_rotation", "skip_rotation"):
+            # Not another plugin's action, which they fell through to.
+            rotations = await client().list_rotations()
+            rotation = next(
+                (r for r in rotations if security.same_id(r.get("id"), args["rotation_id"])), {}
+            )
+            name = rotation.get("name") or "the rotation"
+            if spec.name == "play_rotation":
+                title, label = f"Play {name}", "Play it"
+            else:
+                title, label = f"Skip ahead in {name}", "Skip it"
+            return (
+                {"type": "plain", "title": title},
+                [cancel, {"id": "go", "label": label, "primary": True}],
             )
         if spec.name in ("create_rule", "update_rule"):
             rule = args.get("rule") or {}
@@ -788,6 +838,53 @@ def _rule_id(spec: ToolSpec, args: dict, result: Any) -> str | None:
     if spec.name in ("update_rule", "enable_rule", "disable_rule"):
         return args.get("rule_id")
     return None
+
+
+#: Tools that read homeCore's event log.
+EVENT_TOOLS = {"recent_events", "correlation_trace"}
+#: The read scope homeCore wants for each kind of event (its event_access.rs);
+#: any other kind it shows to whoever may read devices, which these tools need.
+_EVENT_SCOPES = {
+    **dict.fromkeys(
+        ("rule_fired", "rule_changed", "rule_removed", "rule_evaluation_failed",
+         "action_failed", "rotation_changed", "rotation_removed", "rotation_advanced",
+         "custom"),
+        "automations:read",
+    ),
+    **dict.fromkeys(("scene_activated", "scene_changed", "scene_removed"), "scenes:read"),
+    **dict.fromkeys(("room_changed", "room_removed", "room_lights_changed"), "areas:read"),
+    **dict.fromkeys(("plugin_heartbeat", "plugin_refused", "plugin_capabilities"),
+                    "plugins:read"),
+}  # fmt: skip
+_COMMAND_EVENTS = {"device_command_sent", "device_command_unconfirmed"}
+
+
+def events_for(scopes: list[str], result: Any) -> Any:
+    """Event-log rows as homeCore would show them to the person asking.
+
+    They are read with the plugin's own key, which may read plugins and
+    command devices, so homeCore shows it events (and a lock's new code in a
+    command, whole) that it masks or leaves out for a person without those.
+    """
+    held = set(scopes)
+    if isinstance(result, dict) and isinstance(result.get("matches"), list):
+        kept = events_for(scopes, result["matches"])
+        return {**result, "matches": kept, "count": len(kept)}
+    if not isinstance(result, list):
+        return result
+    commands = bool(held & {"devices:command", "devices:write"})
+    out = []
+    for row in result:
+        if not isinstance(row, dict):
+            continue
+        kind = row.get("event_type")
+        if _EVENT_SCOPES.get(kind, "devices:read") not in held:
+            continue
+        event = row.get("event")
+        if kind in _COMMAND_EVENTS and not commands and isinstance(event, dict):
+            row = {**row, "event": {**event, "command": "(hidden)"}}
+        out.append(row)
+    return out
 
 
 def _compact_device(d: dict) -> dict:

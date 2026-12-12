@@ -21,7 +21,7 @@ from hc_mcp.settings import Settings
 
 
 def run_turn(script, *, caller=ADMIN, settings=None, answers=(), text="hi", hc=None,
-             provider=None, chat=None):  # fmt: skip
+             provider=None, chat=None, units=None):  # fmt: skip
     hc = hc or FakeHomeCore()
     ctx = FakeCtx(caller=caller)
     for a in answers:
@@ -34,6 +34,7 @@ def run_turn(script, *, caller=ADMIN, settings=None, answers=(), text="hi", hc=N
         settings=settings or Settings(),
         caller=caller,
         chat=chat,
+        units=units,
     )
 
     async def go():
@@ -450,3 +451,174 @@ def test_a_refused_homecore_key_is_not_called_the_claude_key():
     assert _failure(httpx.HTTPStatusError("404", request=req, response=res)).startswith(
         "homeCore said 404"
     )
+
+
+# ── found in the bug hunt ───────────────────────────────────────────────────
+
+
+def test_a_bulk_card_with_different_commands_does_not_name_just_the_first():
+    # "Turn on 2 devices" for a batch that turns one on and the other off
+    # was a yes to something other than what ran.
+    cmds = {"commands": [{"device_id": "light.lamp", "command": {"on": True}},
+                         {"device_id": "switch.gate", "command": {"on": False}}]}  # fmt: skip
+    _out, ctx, _hc, *_ = run_turn(
+        [{"tools": [("bulk_command", cmds)]}, {"text": "."}],
+        settings=Settings(security=True),
+        answers=[{"choice": "go"}],
+    )
+    card = ctx.of("awaiting_user")[0]
+    assert not card["prompt"].startswith(("Turn on", "Turn off"))
+    labels = [c["label"] for c in card["data"]["choices"]]
+    assert "Turn them on" not in labels and "Turn them off" not in labels
+
+
+class DevicesDown(FakeHomeCore):
+    async def list_devices(self):
+        import httpx
+
+        raise httpx.ConnectError("down")
+
+
+def test_a_lookup_that_fails_before_the_card_is_told_not_raised():
+    # homeCore not answering while the card is drawn escaped the turn: the
+    # reply's tool call was left unanswered in the chat, and every later
+    # message in it was refused by the API.
+    out, _ctx, hc, provider, chat = run_turn(
+        [{"tools": [("command_device", {"device_id": "light.lamp", "command": {"on": True}})]},
+         {"text": "homeCore isn't answering."}],
+        settings=Settings(security=True), hc=DevicesDown(),
+    )  # fmt: skip
+    assert "error" not in out
+    assert hc.commands == []
+    result = tool_results(provider, 1)[0]
+    assert result["is_error"] and "didn't answer" in result["content"]
+    assert [m["role"] for m in chat.api_messages] == ["user", "assistant", "user", "assistant"]
+
+
+def test_a_security_check_that_refuses_is_told_not_raised():
+    # An unknown rotation makes the security check raise PermissionError.
+    out, _ctx, hc, provider, chat = run_turn(
+        [{"tools": [("play_rotation", {"rotation_id": "nope"})]}, {"text": "No such one."}]
+    )
+    assert "error" not in out
+    assert hc.commands == []
+    assert tool_results(provider, 1)[0]["is_error"]
+    assert [m["role"] for m in chat.api_messages] == ["user", "assistant", "user", "assistant"]
+
+
+class CutOff(FakeProvider):
+    async def reply(self, **kw):
+        got = await super().reply(**kw)
+        got.stop = chat_mod.MAX_TOKENS
+        return got
+
+
+def test_a_reply_cut_off_at_max_tokens_says_so():
+    out, *_ = run_turn([], provider=CutOff([{"text": "The lights in the kitchen are"}]))
+    notices = [p["text"] for p in out["turn"]["parts"] if p["kind"] == "notice"]
+    assert notices and "cut off" in notices[0]
+
+
+def test_the_device_card_says_temperatures_in_the_persons_units():
+    hc = FakeHomeCore()
+    hc.devices.append({"device_id": "t.hall", "name": "Hall", "area": "Hall",
+                       "device_type": "thermostat", "available": True,
+                       "attributes": {"temperature": 20.0}})  # fmt: skip
+    _out, ctx, *_ = run_turn(
+        [{"tools": [("show_devices", {"title": "Temps", "device_ids": ["t.hall"]})]},
+         {"text": "."}],
+        hc=hc, units="F",
+    )  # fmt: skip
+    card = next(i for i in ctx.of("item_add") if i["kind"] == "devices")
+    assert card["rows"][0]["state"] == "68.0 °F"
+
+
+class EventsHomeCore(FakeHomeCore):
+    async def list_events(self, limit=50, event_type=None, device_id=None):
+        return [
+            {"seq": 3, "event_type": "device_command_sent", "device_id": "lock.front",
+             "event": {"type": "device_command_sent", "device_id": "lock.front",
+                       "command": {"action": "set_code", "code": "4321"},
+                       "correlation_id": "c-1"}},
+            {"seq": 2, "event_type": "plugin_heartbeat",
+             "event": {"type": "plugin_heartbeat", "plugin_id": "plugin.lock"}},
+            {"seq": 1, "event_type": "device_state_changed", "device_id": "light.lamp",
+             "event": {"type": "device_state_changed", "device_id": "light.lamp",
+                       "correlation_id": "c-1"}},
+        ]  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "tool,args", [("recent_events", {}), ("correlation_trace", {"correlation_id": "c-1"})]
+)
+def test_events_show_a_person_no_more_than_their_own_scopes(tool, args):
+    # The events are read with the plugin's key, which may command devices
+    # and read plugins, so homeCore shows it a lock's new code whole. A
+    # read-only person is shown it masked by homeCore, so must be here too.
+    _out, _ctx, _hc, provider, _ = run_turn(
+        [{"tools": [(tool, args)]}, {"text": "."}], caller=READ_ONLY, hc=EventsHomeCore()
+    )
+    content = tool_results(provider, 1)[0]["content"]
+    assert "4321" not in content
+    assert "plugin_heartbeat" not in content
+    assert "device_state_changed" in content
+
+
+def test_a_rule_editor_is_not_told_they_cant_run_scenes():
+    # A rule editor may run scenes but not command devices; the prompt said
+    # they could do neither, so the model refused the scene it was offered.
+    from hc_mcp import registry
+
+    editor = {**READ_ONLY, "role": "rule_editor",
+              "scopes": [*READ_ONLY["scopes"], "scenes:run", "automations:write"]}  # fmt: skip
+    tools = registry.for_chat(scopes=editor["scopes"], role="rule_editor",
+                              enabled=Settings().enabled_categories())  # fmt: skip
+    assert "run_scene" in {t.name for t in tools}
+    prompt = system_prompt(caller=editor, tools=tools, settings=Settings(), units=None)
+    assert "control devices" in prompt
+    assert "run scenes" not in prompt
+    # Someone with neither is told the same as before.
+    tools = registry.for_chat(scopes=READ_ONLY["scopes"], role="read_only",
+                              enabled=Settings().enabled_categories())  # fmt: skip
+    prompt = system_prompt(caller=READ_ONLY, tools=tools, settings=Settings(), units=None)
+    assert "control devices or run scenes (not allowed for their account)" in prompt
+
+
+@pytest.mark.parametrize(
+    "tool,title",
+    [("play_rotation", "Play Lamp moods"), ("skip_rotation", "Skip ahead in Lamp moods")],
+)
+def test_a_rotation_card_says_what_it_does(tool, title):
+    # It fell through to another plugin's action: "Run an action on a plugin".
+    _out, ctx, hc, *_ = run_turn(
+        [{"tools": [(tool, {"rotation_id": "0b5a1f1e-0000-4000-8000-00000000a1a1"})]},
+         {"text": "."}],
+        answers=[{"choice": "go"}],
+    )  # fmt: skip
+    assert ctx.of("awaiting_user")[0]["prompt"] == title
+    assert len(hc.commands) == 1
+
+
+class RefusesMidStream(FakeProvider):
+    async def reply(self, **kw):
+        got = await super().reply(**kw)
+        got.stop = chat_mod.REFUSAL
+        got.tool_calls = []
+        return got
+
+
+def test_a_refused_reply_is_not_kept_in_the_conversation():
+    # Declined mid-stream, the partial reply (here a tool call nothing will
+    # answer) stayed in the chat: every later message in it was refused by
+    # the API for the unanswered call. The API says to discard it.
+    chat = Chat(id=new_chat_id(), owner="o")
+    out, *_ = run_turn(
+        [], provider=RefusesMidStream([{"text": "Sure,", "tools": [("list_devices", {})]}]),
+        chat=chat,
+    )  # fmt: skip
+    notices = [p["text"] for p in out["turn"]["parts"] if p["kind"] == "notice"]
+    assert notices and "declined" in notices[0]
+    assert chat.api_messages == []
+    # The next message starts clean.
+    _out, _ctx, _hc, provider, _ = run_turn([{"text": "Hi."}], chat=chat, text="hello")
+    assert [m["role"] for m in provider.requests[0]["messages"]] == ["user"]

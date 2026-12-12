@@ -49,8 +49,9 @@ def device_room(device: dict) -> str | None:
     return device.get("area_override") or device.get("area")
 
 
-def describe_state(device: dict) -> str:
-    """A device's state in a few words: "On, 80%", "Open", "Locked", "21.5 °C"."""
+def describe_state(device: dict, units: str | None = None) -> str:
+    """A device's state in a few words: "On, 80%", "Open", "Locked", "21.5 °C"
+    (in °F when *units* is ``"F"``)."""
     a = device.get("attributes") or {}
     if not device.get("available", True):
         return "Not responding"
@@ -66,6 +67,8 @@ def describe_state(device: dict) -> str:
     if isinstance(a.get("position"), int | float):
         return f"{round(a['position'])}% open"
     if isinstance(a.get("temperature"), int | float):
+        if units == "F":
+            return f"{round(a['temperature'] * 9 / 5 + 32, 1)} °F"
         return f"{round(a['temperature'], 1)} °C"
     if "motion" in a:
         return "Motion" if a["motion"] else "No motion"
@@ -141,6 +144,12 @@ async def show_devices(title: str, device_ids: list[str]) -> dict:
     """Show the person a list of devices as a card, each with its room and
     state, for example the lights still on. Use this instead of writing a
     long list in the reply. ``title`` is a short heading ("Still on")."""
+    return await device_card(title, device_ids)
+
+
+async def device_card(title: str, device_ids: list[str], units: str | None = None) -> dict:
+    """``show_devices``'s card, its temperatures in *units* (the person's,
+    which the chat knows and the tool's arguments don't carry)."""
     wanted = list(dict.fromkeys(device_ids))
     by_id = {d.get("device_id"): d for d in await client().list_devices()}
     rows = []
@@ -153,7 +162,7 @@ async def show_devices(title: str, device_ids: list[str]) -> dict:
                 "device_id": device_id,
                 "name": device_label(d),
                 "room": device_room(d),
-                "state": describe_state(d),
+                "state": describe_state(d, units),
                 "lit": is_lit(d),
             }
         )

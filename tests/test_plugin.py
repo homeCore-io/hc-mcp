@@ -255,6 +255,45 @@ def test_the_confirm_card_is_answered_through_respond(made):
     assert stream(p)[-1]["stage"] == "complete"
 
 
+def test_one_chat_answers_one_message_at_a_time(made):
+    # The same chat open in two windows: a second message while the first is
+    # still being answered read the chat as it was and saved over the first
+    # (or, kept in memory, wove both into one conversation the API refuses).
+    import time
+
+    p, _hc, script, _ = made
+    send(p, "settings_set", "r1", caller=ADMIN, api_key="k")
+    grant(p)
+    script += [{"text": "Hello."}]
+    send(p, "chat", "c1", caller=MEMBER, text="Hi")
+    join_actions()
+    chat_id = stream(p)[-1]["data"]["chat_id"]
+
+    script[:] = [
+        {"tools": [("command_device", {"device_id": "light.lamp", "command": {"on": False}})]},
+        {"text": "Done."},
+    ]
+    send(p, "chat", "c2", caller=MEMBER, text="Lamp off", chat_id=chat_id)
+    for _ in range(200):
+        if any(e["stage"] == "awaiting_user" and e["request_id"] == "c2" for e in stream(p)):
+            break
+        time.sleep(0.02)
+    script[:] = [{"text": "Other."}]
+    send(p, "chat", "c3", caller=MEMBER, text="And the porch?", chat_id=chat_id)
+    for _ in range(100):
+        if any(e["request_id"] == "c3" and e["stage"] in ("error", "complete") for e in stream(p)):
+            break
+        time.sleep(0.02)
+    send(p, "respond", "a1", target_request_id="c2", response={"choice": "go"})
+    join_actions()
+    third = [e for e in stream(p) if e["request_id"] == "c3"][-1]
+    assert third["stage"] == "error"
+    assert "another window" in third["message"]
+    send(p, "chat_get", "g1", caller=MEMBER, chat_id=chat_id)
+    asked = [t["text"] for t in reply(p, "g1")["chat"]["turns"] if t["role"] == "user"]
+    assert asked == ["Hi", "Lamp off"]
+
+
 # ── where things are kept ───────────────────────────────────────────────────
 
 

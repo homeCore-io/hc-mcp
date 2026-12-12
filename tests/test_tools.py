@@ -466,3 +466,45 @@ def test_list_devices_narrows_by_words_room_and_type():
         assert ids(room="outside") == ["reolink_driveway", "lutron_30"]
         assert ids(device_type="switch") == ["lutron_30"]
         assert len(ids()) == 3
+
+
+SCENE_UUID = "5ce0e000-0000-4000-8000-00000000c0de"
+
+
+def test_a_scene_named_in_other_capitals_is_still_gated(monkeypatch):
+    # homeCore reads a scene id as a UUID, so it runs the lock's scene however
+    # the id is written; the gate must see the same scene.
+    hc = ToolHomeCore()
+    hc.scenes.append({"id": SCENE_UUID, "name": "Lock up 2", "states": {"lock.front": {}}})
+    monkeypatch.setenv("HC_MCP_ALLOW_WRITE", "device_commands")
+    with using_client(hc):
+        with pytest.raises(PermissionError, match="Front door lock"):
+            run(mcp_tool("run_scene")(scene_id=SCENE_UUID.upper()))
+        with pytest.raises(PermissionError, match="Front door lock"):
+            run(mcp_tool("run_scene")(scene_id=SCENE_UUID.replace("-", "")))
+    assert hc.commands == []
+
+
+def test_an_automation_that_runs_a_lock_scene_or_rotation_is_gated(monkeypatch):
+    # An automation reaches a lock through a scene or a rotation as surely as
+    # through SetDeviceState; the gate must look through them.
+    hc = ToolHomeCore()
+    hc.scenes.append({"id": SCENE_UUID, "name": "Lock up 2", "states": {"lock.front": {}}})
+    monkeypatch.setenv("HC_MCP_ALLOW_WRITE", "rule_mutations")
+    by_scene = {
+        "name": "Night",
+        "trigger": {"ManualTrigger": {}},
+        "actions": [{"enabled": True, "action": {"ActivateScenePerMode": {
+            "modes": [], "default_scene_id": SCENE_UUID.upper()}}}],
+    }  # fmt: skip
+    by_rotation = {
+        "name": "Codes",
+        "trigger": {"ManualTrigger": {}},
+        "actions": [{"enabled": True, "action": {"PlayFromRotation": {
+            "rotation_id": "0b5a1f1e-0000-4000-8000-00000000b2b2"}}}],
+    }  # fmt: skip
+    with using_client(hc):
+        for rule in (by_scene, by_rotation):
+            with pytest.raises(PermissionError, match="Front door lock"):
+                run(mcp_tool("create_rule")(rule=rule))
+    assert hc.created == []

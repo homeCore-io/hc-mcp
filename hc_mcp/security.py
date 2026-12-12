@@ -76,8 +76,10 @@ async def touched(tool: str, args: dict) -> list[str]:
         ids = {e.get("device_id") for e in args.get("commands") or [] if isinstance(e, dict)}
         ids &= secure.keys()
     elif tool == "run_scene":
+        # By UUID, as homeCore reads it, like a rotation's below: a scene id
+        # in capitals matched no scene here and the lock's scene ran.
         scenes = await c.list_scenes()
-        scene = next((s for s in scenes if s.get("id") == args.get("scene_id")), None)
+        scene = next((s for s in scenes if same_id(s.get("id"), args.get("scene_id"))), None)
         ids = set((scene or {}).get("states", {})) & secure.keys()
     elif tool == "play_rotation":
         # The device it plays on: the one named, else the rotation's own.
@@ -108,6 +110,7 @@ async def touched(tool: str, args: dict) -> list[str]:
             except httpx.HTTPStatusError as e:
                 if e.response.status_code != 404:
                     raise
+        ids |= await _through_scenes_and_rotations(c, ids)
         ids &= secure.keys()
     elif tool in PLUGIN_ACTION_TOOLS:
         ids = await _plugin_action_touches(c, args, secure)
@@ -119,6 +122,32 @@ def _uuid(value: Any) -> uuid.UUID | None:
         return uuid.UUID(str(value))
     except (ValueError, TypeError):
         return None
+
+
+async def _through_scenes_and_rotations(c: Any, names: set[str]) -> set[str]:
+    """The devices an automation reaches through the scenes and rotations it
+    names (``ActivateScenePerMode``, ``PlayFromRotation``): a rule that runs
+    the lock's scene changes the lock as surely as one that sets it."""
+    wanted = {u for u in (_uuid(n) for n in names) if u is not None}
+    if not wanted:
+        return set()
+    out: set[str] = set()
+    for scene in await c.list_scenes():
+        if _uuid(scene.get("id")) in wanted:
+            out |= set(scene.get("states") or {})
+    for rotation in await c.list_rotations():
+        if _uuid(rotation.get("id")) in wanted and rotation.get("device_id"):
+            out.add(rotation["device_id"])
+    return out
+
+
+def same_id(a: Any, b: Any) -> bool:
+    """Whether two ids name the same thing as homeCore reads them: as UUIDs
+    when both are, else exactly."""
+    ua, ub = _uuid(a), _uuid(b)
+    if ua is not None and ub is not None:
+        return ua == ub
+    return a is not None and a == b
 
 
 async def _plugin_action_touches(c: Any, args: dict, secure: dict[str, dict]) -> set[str]:
