@@ -4,7 +4,7 @@ Phase 1 shipped read-only. Later phases (plugin actions, rule mutation,
 device commands, plugin scaffolding) each declare a category name; the
 operator opts in via ``HC_MCP_ALLOW_WRITE`` (comma-separated category
 list, or ``all``). Categories: ``device_commands``, ``rule_mutations``,
-``plugin_actions``, ``security`` (with another, for security devices) and
+``plugin_actions``, ``house_setup``, ``security`` (with another, for security devices) and
 ``broker`` (the broker's deny list, checked inside ``system.broker_deny``
 so that listing it stays ungated).
 

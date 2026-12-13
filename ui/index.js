@@ -690,6 +690,7 @@ a { color: var(--accent, #9a4a07); font-weight: 700; font-size: 14px; }
 const SWITCHES = [
 	['device_commands', 'Control devices', 'Lights, scenes, thermostats'],
 	['rule_mutations', 'Make and change automations', ''],
+	['house_setup', 'Change the house setup', 'Scenes, rotations, helpers, alert rules, device names and rooms'],
 	['security', 'Locks, doors and security', 'Devices marked Security in their settings'],
 	['confirm', 'Ask before every change', "Shows what it's about to do and waits"]
 ];

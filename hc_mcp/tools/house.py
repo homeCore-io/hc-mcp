@@ -14,6 +14,7 @@ into an item on the stream (see ``chat.py``).
 
 from __future__ import annotations
 
+from ..homecore_client import seg
 from ..server_state import client
 
 #: Device types that count for security when the device has made no choice
@@ -211,3 +212,142 @@ async def suggest_replies(options: list[str]) -> dict:
     "Dim it at night instead". Call it at most once, at the end of a reply,
     and only when a follow up is likely."""
     return {"options": [o.strip() for o in options if o.strip()][:3]}
+
+
+# ── more of the house, read ───────────────────────────────────────────────
+
+
+async def list_modes() -> list[dict]:
+    """Every mode (Night, Away, Guests...): its id (``core.mode_<name>``),
+    name, whether it is on now, and its kind (``solar``: follows the sun,
+    with its events and offsets; ``manual``: on and off by hand or by
+    automations). Turn one on or off with ``set_mode``."""
+    out = []
+    for m in await client().get("/modes"):
+        config = m.get("config") or {}
+        attrs = (m.get("state") or {}).get("attributes") or {}
+        item = {
+            "id": config.get("id"),
+            "name": config.get("name"),
+            "kind": config.get("kind"),
+            "on": attrs.get("on"),
+        }
+        if config.get("kind") == "solar":
+            for key in ("on_event", "off_event", "on_offset_minutes", "off_offset_minutes"):
+                if config.get(key) is not None:
+                    item[key] = config[key]
+        if m.get("definition"):
+            item["criteria"] = (m["definition"] or {}).get("criteria")
+        out.append(item)
+    return out
+
+
+async def list_helpers() -> list[dict]:
+    """Every helper: homeCore's own virtual devices (switches, timers,
+    counters, numbers, selects, texts, buttons, dates, groups, thresholds,
+    schedules), with its id (``core.<type>_<name>``), type, name and what it
+    holds now (its attributes). Change one's value with ``command_device``
+    (a timer with ``timer``); change what it is with ``update_helper``."""
+    out = []
+    for d in await client().get("/glue"):
+        out.append(
+            {
+                "id": d.get("device_id"),
+                "type": d.get("device_type"),
+                "name": device_label(d),
+                "room": device_room(d),
+                "attributes": d.get("attributes") or {},
+            }
+        )
+    return out
+
+
+async def get_scene(scene_id: str) -> dict:
+    """One scene (``scene_id`` from ``list_scenes``) with what it sets: each
+    device by id and name, and the state the scene gives it."""
+    scene = await client().get(f"/scenes/{seg(scene_id)}")
+    by_id = {d.get("device_id"): d for d in await client().list_devices()}
+    states = scene.get("states") or {}
+    return {
+        "id": scene.get("id"),
+        "name": scene.get("name"),
+        "devices": [
+            {
+                "device_id": device_id,
+                "name": device_label(by_id[device_id]) if device_id in by_id else None,
+                "missing": device_id not in by_id,
+                "state": state,
+            }
+            for device_id, state in states.items()
+        ],
+    }
+
+
+async def calendar_events(days: int = 14, calendar_id: str | None = None) -> list[dict]:
+    """Events coming up in the house's calendars (holidays, bin days, trash
+    pickup, school terms...) from now until ``days`` ahead (1 to 400), in
+    every calendar or only ``calendar_id``. Each with its calendar, summary,
+    start and end."""
+    from datetime import UTC, datetime, timedelta
+
+    days = max(1, min(int(days), 400))
+    now = datetime.now(UTC)
+    window = {"from": now.isoformat(), "to": (now + timedelta(days=days)).isoformat()}
+    calendars = await client().get("/calendars")
+    ids = [c.get("id") for c in calendars if c.get("id")]
+    if calendar_id is not None:
+        if calendar_id not in ids:
+            raise ValueError(
+                f"No calendar {calendar_id!r}; the calendars are: {', '.join(ids) or 'none'}."
+            )
+        ids = [calendar_id]
+    out = []
+    for cid in ids:
+        got = await client().get(f"/calendars/{seg(cid)}/events", **window)
+        for e in got.get("events") or []:
+            out.append({"calendar": cid, **e})
+    out.sort(key=lambda e: str(e.get("start") or ""))
+    return out
+
+
+async def list_alert_rules() -> dict:
+    """What raises and hides alerts. ``rules``: the alert time rules ("the
+    garage door is open after 22:00 for 10 minutes": devices, attribute,
+    value, op, after/until, for_minutes, severity, notify). ``ignores``:
+    alerts someone asked not to be shown (by kind, device, rule or plugin,
+    for good or until a time). Change them with ``save_alert_rule``,
+    ``delete_alert_rule``, ``ignore_alerts`` and ``unignore_alerts``."""
+    return {
+        "rules": await client().get("/alert-rules"),
+        "ignores": await client().get("/alert-ignores"),
+    }
+
+
+async def list_rule_groups() -> list[dict]:
+    """Every automation group ("Holiday", "Vacation"): its id, name and the
+    automations in it. Turn a whole group on or off with
+    ``set_rule_group``."""
+    groups = await client().get("/automations/groups")
+    names = {r.get("id"): r.get("name") for r in await client().list_automations()}
+    return [
+        {
+            "id": g.get("id"),
+            "name": g.get("name"),
+            "automations": [{"id": rid, "name": names.get(rid)} for rid in g.get("rule_ids") or []],
+        }
+        for g in groups
+    ]
+
+
+async def removed_devices() -> list[dict]:
+    """Plugin devices someone removed, which homeCore keeps out even though
+    their plugin still offers them: id, plugin, name when removed and when.
+    Bring one back with ``bring_back_device``."""
+    return await client().get("/devices/removed")
+
+
+async def notify_channels() -> list:
+    """The notification channels automations and alert rules can send to
+    (Pushover, email, Telegram...), by name; ``all`` sends to every one."""
+    got = await client().get("/notify/channels")
+    return got.get("channels", []) if isinstance(got, dict) else got

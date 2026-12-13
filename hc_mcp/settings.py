@@ -37,7 +37,13 @@ RETENTION_DAYS = {"30d": 30, "7d": 7, "none": 0}
 
 #: The switches, by the registry category each turns on. Answering questions
 #: is always on and has no switch.
-SWITCHES = ("device_commands", "rule_mutations", "security", "plugin_actions")
+SWITCHES = (
+    "device_commands",
+    "rule_mutations",
+    "house_setup",
+    "security",
+    "plugin_actions",
+)
 
 
 @dataclass
@@ -46,6 +52,8 @@ class Settings:
     model: str = DEFAULT_MODEL
     device_commands: bool = True
     rule_mutations: bool = True
+    #: Scenes, rotations, helpers, alert rules, device names and rooms.
+    house_setup: bool = True
     #: Locks, doors and security: devices that count for security.
     security: bool = False
     #: Other plugins' actions. Off, and not on the settings page yet.
@@ -69,6 +77,7 @@ class Settings:
             "models": [{"id": m, "label": label} for m, label in MODELS],
             "device_commands": self.device_commands,
             "rule_mutations": self.rule_mutations,
+            "house_setup": self.house_setup,
             "security": self.security,
             "plugin_actions": self.plugin_actions,
             "confirm": self.confirm,

@@ -15,6 +15,7 @@ from typing import Any
 
 import httpx
 
+from .homecore_client import seg
 from .tools import house
 
 #: Tools that change an automation, which touches whatever the rule names.
@@ -25,17 +26,36 @@ RULE_TOOLS = (
     "enable_rule",
     "disable_rule",
     "resume_rule",
+    "run_rule",
 )
 #: Tools that run another plugin's action.
 PLUGIN_ACTION_TOOLS = ("invoke_plugin_action", "await_streaming_plugin_action")
+#: House setup that reaches devices: what a scene sets, the device a
+#: rotation plays on, the devices an alert rule watches, the alerts an
+#: ignore hides. Changing any of them for a lock changes what happens to,
+#: or what is said about, the lock.
+SETUP_TOOLS = (
+    "save_scene",
+    "delete_scene",
+    "save_rotation",
+    "delete_rotation",
+    "save_alert_rule",
+    "delete_alert_rule",
+    "ignore_alerts",
+)
+#: Alert kinds no device raises: an ignore of only these hides nothing
+#: about a lock.
+NOT_DEVICE_ALERTS = ("automation", "config", "refused")
 
 CHECKED = (
     "command_device",
     "bulk_command",
     "run_scene",
     "play_rotation",
+    "set_rule_group",
     *RULE_TOOLS,
     *PLUGIN_ACTION_TOOLS,
+    *SETUP_TOOLS,
 )
 
 
@@ -112,9 +132,72 @@ async def touched(tool: str, args: dict) -> list[str]:
                     raise
         ids |= await _through_scenes_and_rotations(c, ids)
         ids = (ids & secure.keys()) | _named(ids, secure)
+    elif tool == "set_rule_group":
+        # Every automation in the group, as each would be checked alone.
+        group = await c.get(f"/automations/groups/{seg(args.get('group_id'))}")
+        for rule_id in group.get("rule_ids") or []:
+            try:
+                ids |= strings_in(await c.get_automation(rule_id))
+            except httpx.HTTPStatusError as e:
+                if e.response.status_code != 404:
+                    raise
+        ids |= await _through_scenes_and_rotations(c, ids)
+        ids = (ids & secure.keys()) | _named(ids, secure)
+    elif tool in SETUP_TOOLS:
+        ids = await _setup_touches(c, tool, args, secure)
     elif tool in PLUGIN_ACTION_TOOLS:
         ids = await _plugin_action_touches(c, args, secure)
     return sorted(house.device_label(secure[i]) for i in ids)
+
+
+async def _existing(c: Any, path: str) -> dict:
+    """The thing as it is now, for a change or delete; empty when there is
+    none. Any other failure raises, rather than letting the change pass."""
+    try:
+        got = await c.get(path)
+    except httpx.HTTPStatusError as e:
+        if e.response.status_code == 404:
+            return {}
+        raise
+    return got if isinstance(got, dict) else {}
+
+
+async def _setup_touches(c: Any, tool: str, args: dict, secure: dict[str, dict]) -> set[str]:
+    """The security devices a house-setup change reaches, as it would be
+    and as it is now: a scene that drops the lock still changes what
+    happens to the lock."""
+    ids: set[str] = set()
+    if tool in ("save_scene", "delete_scene"):
+        ids |= set(args.get("states") or {})
+        if args.get("scene_id"):
+            ids |= set((await _existing(c, f"/scenes/{seg(args['scene_id'])}")).get("states") or {})
+    elif tool in ("save_rotation", "delete_rotation"):
+        ids.add((args.get("rotation") or {}).get("device_id"))
+        if args.get("rotation_id"):
+            now = await _existing(c, f"/rotations/{seg(args['rotation_id'])}")
+            ids.add(now.get("device_id"))
+    elif tool in ("save_alert_rule", "delete_alert_rule"):
+        ids |= set((args.get("rule") or {}).get("device_ids") or [])
+        if args.get("rule_id"):
+            rules = await c.get("/alert-rules")
+            now = next((r for r in rules if same_id(r.get("id"), args["rule_id"])), {})
+            ids |= set(now.get("device_ids") or [])
+    elif tool == "ignore_alerts":
+        ignore = args.get("ignore") or {}
+        if ignore.get("kind") in NOT_DEVICE_ALERTS:
+            return set()
+        if ignore.get("device_id"):
+            ids.add(ignore["device_id"])
+        elif ignore.get("rule_id"):
+            rules = await c.get("/alert-rules")
+            rule = next((r for r in rules if same_id(r.get("id"), ignore["rule_id"])), {})
+            ids |= set(rule.get("device_ids") or [])
+        elif ignore.get("plugin_id"):
+            ids |= {i for i, d in secure.items() if d.get("plugin_id") == ignore["plugin_id"]}
+        else:
+            # Every device's alerts of a kind: the locks' among them.
+            ids |= set(secure)
+    return {i for i in ids if isinstance(i, str)} & secure.keys()
 
 
 def _name_key(value: str) -> str:
