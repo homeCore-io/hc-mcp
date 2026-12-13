@@ -433,7 +433,10 @@ def test_rotations_say_what_plays_now_and_next():
         "next": "Cool",
         "next_position": 2,
         "missing": [],
+        "upcoming": ["Cool", "Warm"],
     }
+    # An older core says nothing of what comes after.
+    assert got[1]["upcoming"] is None
     # A core before 0.3.6 sends no names: the command's own words stand in.
     assert got[1]["choices"] == [
         {"position": 1, "name": "1", "command": {"action": "set_code", "code": 1}}

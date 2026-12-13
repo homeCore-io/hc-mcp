@@ -103,7 +103,10 @@ async def list_rotations() -> list[dict]:
     choice in its order (position from 1, its name as the device lists it,
     and the command it sends), how it steps through them (``in_turn``:
     first to last; ``shuffle``; ``random``), what plays now and next, and
-    any choice its device no longer has. Play the next with
+    any choice its device no longer has. ``upcoming``: what plays after now,
+    in order (in turn: a lap from the next; shuffled: the rest of this
+    round, then it shuffles again; ``null`` for random, and from a homeCore
+    older than 0.3.6, which doesn't say). Play the next with
     ``play_rotation``; skip one with ``skip_rotation``."""
     out = []
     for r in await client().list_rotations():
@@ -120,6 +123,10 @@ async def list_rotations() -> list[dict]:
                 "next": now.get("next_name"),
                 "next_position": _position(now.get("next")),
                 "missing": now.get("missing_names") or [],
+                # What plays after now, in order (homeCore 0.3.6): in turn, a
+                # lap from the next; shuffled, the rest of this round; None
+                # for random, and on an older core.
+                "upcoming": now.get("upcoming_names"),
             }
         )
     return out

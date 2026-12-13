@@ -158,6 +158,7 @@ class FakeHomeCore:
                 "next": 1,
                 "next_name": "Cool",
                 "missing_names": [],
+                "upcoming_names": ["Cool", "Warm"],
             },
         },
         {
