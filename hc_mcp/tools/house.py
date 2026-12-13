@@ -98,9 +98,12 @@ async def run_scene(scene_id: str) -> dict:
 
 async def list_rotations() -> list[dict]:
     """Every rotation: a list of presets, playlists or favorites a device
-    plays one at a time ("Bathroom music", "Porch at sunset"), with what
-    plays now and next and any choice its device no longer has. Play the
-    next with ``play_rotation``; skip one with ``skip_rotation``."""
+    plays one at a time ("Bathroom music", "Porch at sunset"), with every
+    choice in its order (position from 1, its name as the device lists it,
+    and the command it sends), how it steps through them (``in_turn``:
+    first to last; ``shuffle``; ``random``), what plays now and next, and
+    any choice its device no longer has. Play the next with
+    ``play_rotation``; skip one with ``skip_rotation``."""
     out = []
     for r in await client().list_rotations():
         now = r.get("now") or {}
@@ -109,13 +112,47 @@ async def list_rotations() -> list[dict]:
                 "id": r.get("id"),
                 "name": r.get("name"),
                 "device_id": r.get("device_id"),
-                "choices": len(r.get("choices") or []),
+                "order": r.get("order") or "in_turn",
+                "choices": _choices(r.get("choices") or [], now.get("names") or []),
                 "now": now.get("current_name"),
+                "now_position": _position(now.get("current")),
                 "next": now.get("next_name"),
+                "next_position": _position(now.get("next")),
                 "missing": now.get("missing_names") or [],
             }
         )
     return out
+
+
+def _position(index: object) -> int | None:
+    return index + 1 if isinstance(index, int) else None
+
+
+def _choices(choices: list[dict], names: list[str]) -> list[dict]:
+    """Each choice in order. The device's name for it comes from homeCore
+    0.3.6; an older core sends none, so the label or the command's own words
+    stand in, as homeCore itself names a choice."""
+    out = []
+    for i, c in enumerate(choices):
+        command = c.get("command")
+        name = names[i] if i < len(names) else _choice_words(c)
+        item = {"position": i + 1, "name": name, "command": command}
+        if c.get("only_when"):
+            item["only_when"] = c["only_when"]
+        out.append(item)
+    return out
+
+
+def _choice_words(choice: dict) -> str:
+    label = (choice.get("label") or "").strip()
+    if label:
+        return label
+    command = choice.get("command")
+    if isinstance(command, dict):
+        for key, value in command.items():
+            if key != "action":
+                return value if isinstance(value, str) else str(value)
+    return str(command)
 
 
 async def play_rotation(rotation_id: str, device_id: str | None = None) -> dict:

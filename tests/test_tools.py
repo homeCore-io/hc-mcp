@@ -415,11 +415,29 @@ def test_rotations_say_what_plays_now_and_next():
         "id": "0b5a1f1e-0000-4000-8000-00000000a1a1",
         "name": "Lamp moods",
         "device_id": "light.lamp",
-        "choices": 1,
+        "order": "in_turn",
+        "choices": [
+            {
+                "position": 1,
+                "name": "Warm",
+                "command": {"action": "apply_preset", "preset_id": 1},
+            },
+            {
+                "position": 2,
+                "name": "Cool",
+                "command": {"action": "apply_preset", "preset_id": 2},
+            },
+        ],
         "now": "Warm",
+        "now_position": 1,
         "next": "Cool",
+        "next_position": 2,
         "missing": [],
     }
+    # A core before 0.3.6 sends no names: the command's own words stand in.
+    assert got[1]["choices"] == [
+        {"position": 1, "name": "1", "command": {"action": "set_code", "code": 1}}
+    ]
 
 
 # ── operations ────────────────────────────────────────────────────────────
