@@ -115,15 +115,6 @@ plugin's. Build every id with the SDK, never by formatting a string:
   (`PATCH /api/v1/devices/{id}/state` with `devices:command` in
   `api_scopes`), as hc-thermostat does.
 
-<!-- TRANSITION(plugin-identity) -->
-A plugin moving devices it registered under ids of its own making
-(`hue_abc`) registers each under its new id naming the old one (Rust
-`DeviceHardware::new().previously(old)` through `register_device_detailed`,
-Python `previous_id=`, JavaScript `previousId`, .NET `previousId:`).
-homeCore renames the device with its automations, history and scenes.
-Register before removing devices that are gone, or the old id is
-unregistered first.
-
 1. **Register** each device with a `device_type` (what it is, never the
    protocol: `light`, `switch`, `sensor`, `thermostat`, `lock`, `cover`,
    `media_player`, `scene`, ...). Clients choose cards and controls by it.

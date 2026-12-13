@@ -162,7 +162,7 @@ TOKEN=$(curl -s -X POST http://127.0.0.1:18080/api/v1/auth/login \
   -H 'Content-Type: application/json' \
   -d "{\"username\":\"admin\",\"password\":\"$PASS\"}" | jq -r .token)
 curl -s http://127.0.0.1:18080/api/v1/devices -H "Authorization: Bearer $TOKEN" | jq -r '.[].device_id'
-# mode_day, mode_night
+# core.mode_day, core.mode_night
 ```
 
 Add a stand-in device (the template plugin simulates a light with no
