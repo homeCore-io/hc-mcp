@@ -22,7 +22,8 @@ def test_defaults_match_the_settings_page(tmp_path):
     assert s.model == DEFAULT_MODEL == "claude-sonnet-5-5"
     assert (s.device_commands, s.rule_mutations, s.security, s.confirm) == (True, True, False, True)
     assert s.retention == "30d" and s.retention_days() == 30
-    assert s.enabled_categories() == {"device_commands", "rule_mutations"}
+    assert s.house_setup is True
+    assert s.enabled_categories() == {"device_commands", "rule_mutations", "house_setup"}
 
 
 def test_the_key_is_never_in_the_public_view(tmp_path):

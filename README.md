@@ -50,7 +50,15 @@ full tool inventory live in [`DESIGN.md`](DESIGN.md).
 | `plugin_runtimes` | `GET /plugin-runtimes` + `/placements` | Runtimes, their health, and which plugins run where (admin) |
 | `list_backups` | `GET /system/backups` | The scheduled backups homeCore keeps (admin) |
 | `list_scenes` / `list_rooms` | `GET /scenes`, `GET /areas` | The house's scenes and rooms, by id and name |
-| `list_rotations` | `GET /rotations` | Presets, playlists and favorites a device plays one at a time, with what plays now and next |
+| `list_rotations` | `GET /rotations` | Presets, playlists and favorites a device plays one at a time: every choice in order by name, how it steps (in turn, shuffle, random), what plays now and next, and what plays after (names and upcoming need core 0.3.6) |
+| `list_modes` | `GET /modes` | Every mode, whether it is on, and how a sun-following one follows the sun |
+| `list_helpers` | `GET /glue` | homeCore's own virtual devices (switches, timers, counters…) and what each holds |
+| `get_scene` | `GET /scenes/:id` | What a scene sets, device by device |
+| `calendar_events` | `GET /calendars` + `/calendars/:id/events` | Events coming up in the house's calendars |
+| `list_alert_rules` | `GET /alert-rules` + `/alert-ignores` | What raises alerts, and the alerts someone hid |
+| `list_rule_groups` | `GET /automations/groups` | Automation groups and the automations in each |
+| `removed_devices` | `GET /devices/removed` | Plugin devices someone removed, kept out |
+| `notify_channels` | `GET /notify/channels` | The notification channels automations and alert rules can use |
 
 The log tools, `broker_connections` and `broker_deny` need an admin's key:
 homeCore serves logs and the broker's connections to admins only, and an API
@@ -81,6 +89,17 @@ and alerts and says what it couldn't read.
 | `delete_rule` | `rule_mutations` | DELETE `/automations/:id` — permanent; read it first if it might be wanted again |
 | `create_rule` | `rule_mutations` | POST `/automations` with a full Rule body |
 | `update_rule` | `rule_mutations` | PUT `/automations/:id` — full replace of the rule body |
+| `set_mode` | `device_commands` | PATCH `/devices/core.mode_*/state` — turn a mode on or off |
+| `timer` | `device_commands` | PATCH `/devices/core.timer_*/state` — start, pause, resume, cancel, restart or extend a timer |
+| `run_rule` | `rule_mutations` | POST `/automations/:id/run` — run an automation now, with or without its only-ifs |
+| `set_rule_group` | `rule_mutations` | POST `/automations/groups/:id/enable` or `/disable` — every automation in a group |
+| `update_device` | `house_setup` | PATCH `/devices/:id` — rename a device or move it to another room (never whether it counts for security) |
+| `bring_back_device` | `house_setup` | DELETE `/devices/removed/:id` — stop keeping a removed device out |
+| `save_scene` / `delete_scene` | `house_setup` | POST `/scenes`, PUT or DELETE `/scenes/:id` |
+| `save_rotation` / `delete_rotation` | `house_setup` | POST `/rotations`, PUT or DELETE `/rotations/:id` |
+| `create_helper` / `update_helper` / `delete_helper` | `house_setup` | POST `/glue`, PATCH or DELETE `/glue/:id` |
+| `save_alert_rule` / `delete_alert_rule` | `house_setup` | POST `/alert-rules`, PUT or DELETE `/alert-rules/:id` (`automations=disable` or `delete` for a rule that starts automations) |
+| `ignore_alerts` / `unignore_alerts` | `house_setup` | POST `/alert-ignores`, DELETE `/alert-ignores/:id` |
 
 Set `HC_MCP_ALLOW_WRITE` to a comma-separated list of categories (or
 `all`) in the hc-mcp environment to enable. Each category is opt-in
@@ -97,13 +116,16 @@ device marked so) also needs `security` in the list:
 `HC_MCP_ALLOW_WRITE=device_commands,security`. That covers a device
 command, a scene or automation that names one, and a plugin action that
 names one or belongs to a plugin that owns one (a read-only action never
-counts). `all` includes it. The in-app chat applies the same check, with
+counts), running an automation or group that names one, and house setup
+that reaches one: a scene or rotation for it, an alert rule on it, or
+hiding alerts that could be its. `all` includes it.
+The in-app chat applies the same check, with
 its "Locks, doors and security" setting.
 
 ```bash
 # In your Claude Desktop / Claude Code MCP server entry:
 "env": {
-  "HC_MCP_ALLOW_WRITE": "device_commands,rule_mutations,plugin_actions"
+  "HC_MCP_ALLOW_WRITE": "device_commands,rule_mutations,house_setup,plugin_actions"
 }
 ```
 

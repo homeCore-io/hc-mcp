@@ -37,6 +37,7 @@ import jsonschema
 
 from . import guides, registry, security
 from .chats import Chat
+from .homecore_client import seg
 from .provider import END, MAX_TOKENS, REFUSAL, Canceled, Provider, ProviderError, ToolCall
 from .registry import ToolSpec
 from .settings import Settings
@@ -140,6 +141,17 @@ def system_prompt(
             )
             + ")"
         )
+    if "save_scene" not in offered and "update_device" not in offered:
+        cannot.append(
+            "change the house setup: scenes, rotations, helpers, alert rules, device names "
+            "and rooms ("
+            + (
+                "turned off in the assistant's settings"
+                if not settings.house_setup
+                else "not allowed for their account"
+            )
+            + ")"
+        )
     if not settings.security:
         cannot.append(
             "control devices that count for security, such as locks and doors "
@@ -166,8 +178,10 @@ def system_prompt(
             "device_id, a name, a room and attributes), rooms (also called areas), automations "
             "(each has triggers that start it, conditions that must hold, and actions it takes), "
             "scenes (saved states for several devices), rotations (a list of presets, playlists or "
-            "favorites one device plays one at a time: play the next with play_rotation), and modes "
-            "(house-wide on/off states such as Away or Night)."
+            "favorites one device plays one at a time: play the next with play_rotation), modes "
+            "(house-wide on/off states such as Away or Night), helpers (homeCore's own virtual "
+            "devices: switches, timers, counters and the like), automation groups, alert rules and "
+            "the house's calendars."
         ),
         (
             "Device attributes use one vocabulary: on, brightness_pct 0 to 100, color_temp in "
@@ -744,6 +758,7 @@ class Turn:
                 f"Set {args.get('plugin_id', 'the plugin')}'s log level to {args.get('level')}",
                 "Set it",
             ),
+            **await self._setup_titles(spec.name, args),
         }
         if spec.name in plain:
             title, label = plain[spec.name]
@@ -757,6 +772,105 @@ class Turn:
             {"type": "plain", "title": title, "detail": json.dumps(args.get("params") or {})},
             [cancel, {"id": "go", "label": "Run it", "primary": True}],
         )
+
+    async def _setup_titles(self, name: str, args: dict) -> dict[str, tuple[str, str]]:
+        """The confirm card's title and button for the mode, timer, run,
+        group and house-setup tools, naming what each acts on. Only *name*'s
+        entry is worked out: a lookup that fails leaves the id in its place."""
+        from .server_state import client
+
+        async def label(path: str, key: str, fallback: str) -> str:
+            try:
+                got = await client().get(path)
+            except httpx.HTTPError:
+                return fallback
+            if not isinstance(got, dict):
+                return fallback
+            found = house.device_label(got) if key == "device" else got.get(key)
+            return found or fallback
+
+        def a(key: str, default: str = "") -> str:
+            return str(args.get(key) or default)
+
+        if name == "set_mode":
+            mode = await label(f"/devices/{seg(a('mode_id'))}", "device", a("mode_id"))
+            on = "on" if args.get("on") else "off"
+            return {name: (f"Turn {mode} {on}", f"Turn it {on}")}
+        if name == "timer":
+            timer = await label(f"/devices/{seg(a('timer_id'))}", "device", a("timer_id"))
+            verb = a("command", "start").capitalize()
+            secs = args.get("duration_secs")
+            extra = f" ({secs} s)" if secs else ""
+            return {name: (f"{verb} {timer}{extra}", verb)}
+        if name == "run_rule":
+            rule = await label(f"/automations/{seg(a('rule_id'))}", "name", "the automation")
+            how = "" if args.get("checks", True) else ", skipping its only-ifs"
+            return {name: (f"Run {rule} now{how}", "Run it")}
+        if name == "set_rule_group":
+            group = await label(f"/automations/groups/{seg(a('group_id'))}", "name", "the group")
+            on = "on" if args.get("enabled") else "off"
+            return {name: (f"Turn every automation in {group} {on}", f"Turn them {on}")}
+        if name == "update_device":
+            device = await label(f"/devices/{seg(a('device_id'))}", "device", a("device_id"))
+            parts = []
+            if args.get("name"):
+                parts.append(f"rename it {args['name']}")
+            if args.get("room") is not None:
+                parts.append(
+                    f"move it to {args['room']}"
+                    if args["room"]
+                    else "put it back in its plugin's room"
+                )
+            return {name: (f"{device}: {' and '.join(parts)}", "Save")}
+        if name == "bring_back_device":
+            return {name: (f"Bring back {a('device_id')}", "Bring it back")}
+        if name == "save_scene":
+            verb = "Change" if args.get("scene_id") else "Make"
+            n = len(args.get("states") or {})
+            return {name: (f"{verb} the scene {a('name')} ({n} devices)", "Save it")}
+        if name == "delete_scene":
+            scene = await label(f"/scenes/{seg(a('scene_id'))}", "name", "the scene")
+            return {name: (f"Delete {scene}", "Delete it")}
+        if name == "save_rotation":
+            rotation = args.get("rotation") or {}
+            verb = "Change" if args.get("rotation_id") else "Make"
+            n = len(rotation.get("choices") or [])
+            return {
+                name: (f"{verb} the rotation {rotation.get('name', '')} ({n} choices)", "Save it")
+            }
+        if name == "delete_rotation":
+            rotation = await label(f"/rotations/{seg(a('rotation_id'))}", "name", "the rotation")
+            return {name: (f"Delete {rotation}", "Delete it")}
+        if name == "create_helper":
+            return {name: (f"Make a {a('type')} helper, {a('name')}", "Make it")}
+        if name == "update_helper":
+            helper = await label(f"/devices/{seg(a('helper_id'))}", "device", a("helper_id"))
+            return {name: (f"Change {helper}'s settings", "Save")}
+        if name == "delete_helper":
+            helper = await label(f"/devices/{seg(a('helper_id'))}", "device", a("helper_id"))
+            return {name: (f"Delete {helper}", "Delete it")}
+        if name == "save_alert_rule":
+            rule = args.get("rule") or {}
+            verb = "Change" if args.get("rule_id") else "Make"
+            return {name: (f"{verb} the alert rule {rule.get('name', '')}", "Save it")}
+        if name == "delete_alert_rule":
+            then = {
+                "disable": ", and turn off the automations only it starts",
+                "delete": ", and delete the automations only it starts",
+            }.get(str(args.get("automations")), "")
+            return {name: (f"Delete the alert rule{then}", "Delete it")}
+        if name == "ignore_alerts":
+            ignore = args.get("ignore") or {}
+            what = ", ".join(
+                f"{k} {ignore[k]}"
+                for k in ("kind", "device_id", "rule_id", "plugin_id")
+                if ignore.get(k)
+            )
+            until = f" until {ignore['until']}" if ignore.get("until") else ""
+            return {name: (f"Stop showing alerts ({what}){until}", "Hide them")}
+        if name == "unignore_alerts":
+            return {name: ("Show those alerts again", "Show them")}
+        return {}
 
     async def _confirm(self, preview: dict, choices: list[dict]) -> Decision:
         """Show the confirm card and wait for the person."""

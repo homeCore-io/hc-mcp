@@ -19,9 +19,22 @@ PLUGIN_OPS = ("start", "stop", "restart")
 LOG_LEVELS = ("error", "warn", "info", "debug", "trace")
 
 
+#: Said with a 403: the key, not the person, is usually what lacks the
+#: scope. A key made by an older ``hc-mcp setup`` has no devices:write or
+#: scenes:write, which the house-setup tools need (0.2.2).
+FORBIDDEN_HINT = (
+    " homeCore refused it: the person asking, or the API key hc-mcp uses, lacks the "
+    "permission. In the app, restarting the Assistant (Settings > Plugins) gets it a "
+    "new key; for the MCP server, make a new key with `hc-mcp setup`, which asks for "
+    "everything the tools use."
+)
+
+
 def _fail(label: str, e: httpx.HTTPStatusError) -> RuntimeError:
+    hint = FORBIDDEN_HINT if e.response.status_code == 403 else ""
     return RuntimeError(
-        f"{label} failed: HTTP {e.response.status_code} — {e.response.text or '(empty body)'}"
+        f"{label} failed: HTTP {e.response.status_code} — "
+        f"{e.response.text or '(empty body)'}.{hint}"
     )
 
 
@@ -97,3 +110,66 @@ async def set_plugin_log_level(plugin_id: str, level: str) -> Any:
     return await _send(
         "PATCH", f"/plugins/{seg(plugin_id)}", "set_plugin_log_level", {"log_level": level}
     )
+
+
+TIMER_COMMANDS = ("start", "pause", "resume", "cancel", "restart", "extend")
+
+
+async def set_mode(mode_id: str, on: bool) -> Any:
+    """Turn a mode on or off (``mode_id`` from ``list_modes``, such as
+    ``core.mode_guests``). Automations that follow the mode react as they
+    would to any change. A sun-following mode is set again by the sun at its
+    next event.
+
+    Write-gated: requires ``HC_MCP_ALLOW_WRITE=device_commands`` (or
+    ``all``)."""
+    if not str(mode_id).startswith("core.mode_"):
+        raise ValueError(f"{mode_id!r} isn't a mode; list_modes gives their ids (core.mode_…).")
+    return await _send("PATCH", f"/devices/{seg(mode_id)}/state", "set_mode", {"on": bool(on)})
+
+
+async def timer(timer_id: str, command: str, duration_secs: int | None = None) -> Any:
+    """Start, pause, resume, cancel, restart or extend a timer helper
+    (``timer_id`` such as ``core.timer_garage_close``, from
+    ``list_helpers``). ``duration_secs``: for start, how long (the timer's
+    own length when left out); for extend, how much to add (required).
+
+    Write-gated: requires ``HC_MCP_ALLOW_WRITE=device_commands`` (or
+    ``all``)."""
+    if command not in TIMER_COMMANDS:
+        raise ValueError(f"command must be one of {', '.join(TIMER_COMMANDS)}")
+    if not str(timer_id).startswith("core.timer_"):
+        raise ValueError(f"{timer_id!r} isn't a timer; list_helpers gives their ids.")
+    body: dict[str, Any] = {"command": command}
+    if command == "extend" and duration_secs is None:
+        raise ValueError("extend needs duration_secs: how many seconds to add")
+    if duration_secs is not None:
+        if command not in ("start", "extend"):
+            raise ValueError("duration_secs goes only with start or extend")
+        if int(duration_secs) <= 0:
+            raise ValueError("duration_secs must be more than 0")
+        body["duration_secs"] = int(duration_secs)
+    return await _send("PATCH", f"/devices/{seg(timer_id)}/state", "timer", body)
+
+
+async def run_rule(rule_id: str, checks: bool = True) -> Any:
+    """Run an automation now (``rule_id`` from ``list_rules``), as if its
+    moment came, whether it is on or off. With ``checks`` (the default) its
+    only-ifs still decide; ``checks=false`` just does its steps. The answer
+    comes before the run does: ``rule_firings`` shows how it went.
+
+    Write-gated: requires ``HC_MCP_ALLOW_WRITE=rule_mutations`` (or
+    ``all``)."""
+    return await _send(
+        "POST", f"/automations/{seg(rule_id)}/run", "run_rule", {"checks": bool(checks)}
+    )
+
+
+async def set_rule_group(group_id: str, enabled: bool) -> Any:
+    """Turn every automation in a group on or off at once (``group_id``
+    from ``list_rule_groups``): "turn the holiday automations on".
+
+    Write-gated: requires ``HC_MCP_ALLOW_WRITE=rule_mutations`` (or
+    ``all``)."""
+    action = "enable" if enabled else "disable"
+    return await _send("POST", f"/automations/groups/{seg(group_id)}/{action}", "set_rule_group")

@@ -41,6 +41,7 @@ from .tools import (
     plugin_actions,
     plugins,
     rules,
+    setup,
     skills,
     system,
     troubleshooting,
@@ -54,11 +55,14 @@ DEVICE_COMMANDS = "device_commands"
 RULE_MUTATIONS = "rule_mutations"
 #: Runs another plugin's actions.
 PLUGIN_ACTIONS = "plugin_actions"
+#: Changes how the house is set up: devices' names and rooms, scenes,
+#: rotations, helpers, alert rules.
+HOUSE_SETUP = "house_setup"
 #: Devices that count for security. Not a tool category of its own: a device
 #: command or an automation that touches one needs this switched on as well.
 SECURITY = "security"
 
-CATEGORIES = (READ, DEVICE_COMMANDS, RULE_MUTATIONS, PLUGIN_ACTIONS, SECURITY)
+CATEGORIES = (READ, DEVICE_COMMANDS, RULE_MUTATIONS, PLUGIN_ACTIONS, HOUSE_SETUP, SECURITY)
 
 MCP_SECURITY_REFUSAL = (
     "hc-mcp: not done. {names} counts for security (locks, doors and the like). "
@@ -231,6 +235,22 @@ TOOLS: tuple[ToolSpec, ...] = (
              step=_count("rooms")),
     ToolSpec("list_rotations", house.list_rotations, scopes=("automations:read",),
              step=_count("rotations")),
+    ToolSpec("list_modes", house.list_modes, scopes=("devices:read",), step=_count("modes")),
+    ToolSpec("list_helpers", house.list_helpers, scopes=("devices:read",),
+             step=_count("helpers")),
+    ToolSpec("get_scene", house.get_scene, scopes=("scenes:read",),
+             step=lambda _a, r: f"Read {r.get('name') if isinstance(r, dict) else 'the scene'}"),
+    ToolSpec("calendar_events", house.calendar_events, scopes=("automations:read",),
+             step=lambda _a, r: _count("calendar events", "Found")(
+                 _a, r.get("events") if isinstance(r, dict) else r)),
+    ToolSpec("list_alert_rules", house.list_alert_rules, scopes=("automations:read",),
+             step=_fixed("Read the alert rules")),
+    ToolSpec("list_rule_groups", house.list_rule_groups, scopes=("automations:read",),
+             step=_count("automation groups")),
+    ToolSpec("removed_devices", house.removed_devices, scopes=("devices:read",),
+             step=_count("removed devices")),
+    ToolSpec("notify_channels", house.notify_channels, scopes=("automations:read",),
+             step=_fixed("Read the notification channels")),
     ToolSpec("show_devices", house.show_devices, scopes=("devices:read",), mcp=False),
     ToolSpec("suggest_replies", house.suggest_replies, mcp=False),
     # ── device commands ───────────────────────────────────────────────────
@@ -255,6 +275,12 @@ TOOLS: tuple[ToolSpec, ...] = (
     ToolSpec("room_lights", operations.room_lights, DEVICE_COMMANDS,
              scopes=("devices:command",),
              step=lambda a, _r: "Turned the room's lights " + ("on" if a.get("on") else "off")),
+    ToolSpec("set_mode", operations.set_mode, DEVICE_COMMANDS, scopes=("devices:command",),
+             step=lambda a, _r: "Turned the mode " + ("on" if a.get("on") else "off")),
+    ToolSpec("timer", operations.timer, DEVICE_COMMANDS, scopes=("devices:command",),
+             step=lambda a, _r: {"start": "Started", "pause": "Paused", "resume": "Resumed",
+                                 "cancel": "Cancelled", "restart": "Restarted",
+                                 "extend": "Extended"}.get(a.get("command"), "Sent") + " the timer"),
     # ── automations ───────────────────────────────────────────────────────
     ToolSpec("create_rule", rules.create_rule, RULE_MUTATIONS,
              scopes=("automations:write",), step=_fixed("Saved the automation")),
@@ -268,6 +294,38 @@ TOOLS: tuple[ToolSpec, ...] = (
              scopes=("automations:write",), step=_fixed("Turned the automation off")),
     ToolSpec("resume_rule", operations.resume_rule, RULE_MUTATIONS,
              scopes=("automations:write",), step=_fixed("Resumed the automation")),
+    ToolSpec("run_rule", operations.run_rule, RULE_MUTATIONS, scopes=("automations:write",),
+             step=_fixed("Asked it to run")),
+    ToolSpec("set_rule_group", operations.set_rule_group, RULE_MUTATIONS,
+             scopes=("automations:write",),
+             step=lambda a, _r: "Turned the group " + ("on" if a.get("enabled") else "off")),
+    # ── house setup ───────────────────────────────────────────────────────
+    ToolSpec("update_device", setup.update_device, HOUSE_SETUP, scopes=("devices:write",),
+             step=_fixed("Saved the device")),
+    ToolSpec("bring_back_device", setup.bring_back_device, HOUSE_SETUP,
+             scopes=("devices:write",), step=_fixed("Brought the device back")),
+    ToolSpec("save_scene", setup.save_scene, HOUSE_SETUP, scopes=("scenes:write",),
+             step=_fixed("Saved the scene")),
+    ToolSpec("delete_scene", setup.delete_scene, HOUSE_SETUP, scopes=("scenes:write",),
+             step=_fixed("Deleted the scene")),
+    ToolSpec("save_rotation", setup.save_rotation, HOUSE_SETUP, scopes=("automations:write",),
+             step=_fixed("Saved the rotation")),
+    ToolSpec("delete_rotation", setup.delete_rotation, HOUSE_SETUP,
+             scopes=("automations:write",), step=_fixed("Deleted the rotation")),
+    ToolSpec("create_helper", setup.create_helper, HOUSE_SETUP, scopes=("devices:write",),
+             step=_fixed("Made the helper")),
+    ToolSpec("update_helper", setup.update_helper, HOUSE_SETUP, scopes=("devices:write",),
+             step=_fixed("Saved the helper")),
+    ToolSpec("delete_helper", setup.delete_helper, HOUSE_SETUP, scopes=("devices:write",),
+             step=_fixed("Deleted the helper")),
+    ToolSpec("save_alert_rule", setup.save_alert_rule, HOUSE_SETUP,
+             scopes=("automations:write",), step=_fixed("Saved the alert rule")),
+    ToolSpec("delete_alert_rule", setup.delete_alert_rule, HOUSE_SETUP,
+             scopes=("automations:write",), step=_fixed("Deleted the alert rule")),
+    ToolSpec("ignore_alerts", setup.ignore_alerts, HOUSE_SETUP, scopes=("automations:write",),
+             step=_fixed("Hid those alerts")),
+    ToolSpec("unignore_alerts", setup.unignore_alerts, HOUSE_SETUP,
+             scopes=("automations:write",), step=_fixed("Showing those alerts again")),
     # ── other plugins' actions ────────────────────────────────────────────
     ToolSpec("invoke_plugin_action", plugin_actions.invoke_plugin_action, PLUGIN_ACTIONS,
              scopes=("plugins:write",), step=_fixed("Ran the plugin action")),

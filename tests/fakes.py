@@ -147,8 +147,19 @@ class FakeHomeCore:
             "id": "0b5a1f1e-0000-4000-8000-00000000a1a1",
             "name": "Lamp moods",
             "device_id": "light.lamp",
-            "choices": [{"command": {"action": "apply_preset", "preset_id": 1}}],
-            "now": {"current_name": "Warm", "next_name": "Cool", "missing_names": []},
+            "choices": [
+                {"command": {"action": "apply_preset", "preset_id": 1}},
+                {"command": {"action": "apply_preset", "preset_id": 2}},
+            ],
+            "now": {
+                "names": ["Warm", "Cool"],
+                "current": 0,
+                "current_name": "Warm",
+                "next": 1,
+                "next_name": "Cool",
+                "missing_names": [],
+                "upcoming_names": ["Cool", "Warm"],
+            },
         },
         {
             "id": "0b5a1f1e-0000-4000-8000-00000000b2b2",

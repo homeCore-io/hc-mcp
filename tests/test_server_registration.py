@@ -18,6 +18,32 @@ from hc_mcp.server import build_server
 # derived, so that *losing* a tool fails the test — a set compared against
 # itself always passes.
 EXPECTED = {
+    # more of the house (0.2.2)
+    "list_modes",
+    "list_helpers",
+    "get_scene",
+    "calendar_events",
+    "list_alert_rules",
+    "list_rule_groups",
+    "removed_devices",
+    "notify_channels",
+    "set_mode",
+    "timer",
+    "run_rule",
+    "set_rule_group",
+    "update_device",
+    "bring_back_device",
+    "save_scene",
+    "delete_scene",
+    "save_rotation",
+    "delete_rotation",
+    "create_helper",
+    "update_helper",
+    "delete_helper",
+    "save_alert_rule",
+    "delete_alert_rule",
+    "ignore_alerts",
+    "unignore_alerts",
     # read-only
     "system_health",
     "list_plugins",

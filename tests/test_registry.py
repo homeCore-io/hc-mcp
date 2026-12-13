@@ -8,7 +8,7 @@ from fakes import ADMIN, MEMBER, READ_ONLY
 from hc_mcp import registry
 from hc_mcp.chat import chat_schema
 
-ALL_ON = {"device_commands", "rule_mutations", "plugin_actions"}
+ALL_ON = {"device_commands", "rule_mutations", "house_setup", "plugin_actions"}
 
 
 def names(**kw) -> set[str]:
