@@ -5,6 +5,7 @@ each that reaches a lock gated for security."""
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -14,6 +15,13 @@ from hc_mcp import security
 from hc_mcp.registry import BY_NAME, HOUSE_SETUP
 from hc_mcp.server_state import using_client
 from hc_mcp.tools import house, operations, setup
+
+NOW = datetime.now(UTC)
+
+
+def _at(**delta) -> str:
+    return (NOW + timedelta(**delta)).isoformat()
+
 
 ROTATION = "0b5a1f1e-0000-4000-8000-00000000a1a1"
 LOCK_ROTATION = "0b5a1f1e-0000-4000-8000-00000000b2b2"
@@ -71,11 +79,16 @@ class HouseHomeCore(FakeHomeCore):
             "/automations/groups/g-2": {"id": "g-2", "name": "Lamps", "rule_ids": ["rule-1"]},
             "/calendars": [{"id": "bins"}, {"id": "holidays"}],
             "/calendars/bins/events": {"events": [
-                {"summary": "Recycling", "start": "2026-12-16T07:00:00Z"}]},
+                {"summary": "Recycling", "start": _at(days=3)}]},
             "/calendars/holidays/events": {"events": [
-                {"summary": "Christmas", "start": "2026-12-25T00:00:00Z"}]},
+                {"summary": "Christmas", "start": _at(days=12)}]},
             "/devices/removed": [{"device_id": "hue.old", "plugin_id": "plugin.hue"}],
             "/notify/channels": {"channels": ["pushover"]},
+            "/alerts/automations": [],
+            "/devices/core.timer_garage_close": {"device_id": "core.timer_garage_close",
+                                                  "device_type": "timer"},
+            "/devices/core.timer_tea": {"device_id": "core.timer_tea", "device_type": "timer"},
+            "/devices/light.lamp": {"device_id": "light.lamp", "device_type": "light"},
         }  # fmt: skip
         self.rules["rule-lock"] = {
             "id": "rule-lock",
@@ -128,12 +141,26 @@ def test_calendar_events_come_from_every_calendar_in_order():
     hc = HouseHomeCore()
     with using_client(hc):
         got = run(house.calendar_events(days=30))
-        assert [e["summary"] for e in got] == ["Recycling", "Christmas"]
-        assert run(house.calendar_events(calendar_id="bins"))[0]["calendar"] == "bins"
+        assert [e["summary"] for e in got["events"]] == ["Recycling", "Christmas"]
+        assert got["more"] is False
+        bins = run(house.calendar_events(calendar_id="bins"))
+        assert bins["events"][0]["calendar"] == "bins"
         with pytest.raises(ValueError, match="bins, holidays"):
             run(house.calendar_events(calendar_id="school"))
     path, params = hc.got[1]
     assert path == "/calendars/bins/events" and params["from"] < params["to"]
+    # One more than kept, so a calendar homeCore cut short is noticed.
+    assert params["limit"] == house.CALENDAR_EVENTS_MAX + 1
+
+
+def test_more_calendar_events_than_kept_says_so():
+    hc = HouseHomeCore()
+    many = [{"summary": f"e{i:03}", "start": _at(days=1, minutes=i)} for i in range(101)]
+    hc.paths["/calendars/bins/events"] = {"events": many}
+    with using_client(hc):
+        got = run(house.calendar_events(days=400))
+    assert len(got["events"]) == house.CALENDAR_EVENTS_MAX
+    assert got["more"] is True
 
 
 def test_rule_groups_name_their_automations():
@@ -276,8 +303,8 @@ def test_house_setup_is_its_own_write_category(monkeypatch):
 # ── security ──────────────────────────────────────────────────────────────
 
 
-def touched(tool: str, **args) -> list[str]:
-    with using_client(HouseHomeCore()):
+def touched(tool: str, hc: HouseHomeCore | None = None, **args) -> list[str]:
+    with using_client(hc or HouseHomeCore()):
         return run(security.touched(tool, args))
 
 
@@ -378,3 +405,184 @@ def test_every_new_change_has_its_own_confirm_words():
     assert titles["delete_scene"] == "Delete Night"
     assert titles["set_rule_group"] == "Turn every automation in Holiday off"
     assert titles["save_rotation"] == "Make the rotation Deck (2 choices)"
+
+
+def test_a_refusal_says_the_key_may_lack_the_permission():
+    class Refusing(HouseHomeCore):
+        async def send(self, method, path, body=None):
+            request = httpx.Request(method, f"http://hc/api/v1{path}")
+            raise httpx.HTTPStatusError(
+                "403", request=request,
+                response=httpx.Response(403, request=request, text='{"error":"forbidden"}'),
+            )  # fmt: skip
+
+    with using_client(Refusing()), pytest.raises(RuntimeError) as e:
+        run(setup.delete_scene("scene-night"))
+    assert "HTTP 403" in str(e.value) and "hc-mcp setup" in str(e.value)
+
+
+# ── after the 0.2.2 review ────────────────────────────────────────────────
+
+CHAIN = "c4a10000-0000-4000-8000-000000000001"
+LOCK_RULE = "c4a10000-0000-4000-8000-000000000002"
+
+
+def _with_rules(*rules: dict) -> HouseHomeCore:
+    hc = HouseHomeCore()
+    for r in rules:
+        hc.rules[r["id"]] = r
+    return hc
+
+
+def _secure(hc: HouseHomeCore, device_id: str, **extra) -> HouseHomeCore:
+    hc.devices.append({"device_id": device_id, "name": device_id, "security": True,
+                       "available": True, "attributes": {}, **extra})  # fmt: skip
+    return hc
+
+
+def test_a_security_mode_timer_or_helper_is_gated_like_its_device():
+    hc = _secure(HouseHomeCore(), "core.mode_armed")
+    assert touched("set_mode", hc, mode_id="core.mode_armed", on=False) == ["core.mode_armed"]
+    hc = _secure(HouseHomeCore(), "core.timer_relock")
+    assert touched("timer", hc, timer_id="core.timer_relock", command="cancel") == [
+        "core.timer_relock"
+    ]
+    assert touched("set_mode", mode_id="core.mode_guests", on=True) == []
+
+
+def test_changing_or_deleting_a_helper_a_lock_rule_uses_is_gated():
+    hc = _with_rules({"id": "r-relock", "trigger": {"device_id": "core.timer_relock"},
+                      "actions": [{"SetDeviceState": {"device_id": "lock.front"}}]})  # fmt: skip
+    assert touched("delete_helper", hc, helper_id="core.timer_relock") == LOCK
+    assert touched("update_helper", hc, helper_id="core.timer_relock", config={}) == LOCK
+    assert touched("delete_helper", hc, helper_id="core.timer_tea") == []
+
+
+def test_renaming_a_lock_or_taking_its_name_is_gated():
+    assert touched("update_device", device_id="lock.front", name="Porch light") == LOCK
+    assert touched("update_device", device_id="light.lamp", name="Front door lock") == LOCK
+    assert touched("update_device", device_id="light.lamp", name="Reading lamp") == []
+
+
+def test_a_rule_that_runs_a_lock_rule_is_followed():
+    hc = _with_rules(
+        {"id": LOCK_RULE, "actions": [{"SetDeviceState": {"device_id": "lock.front"}}]},
+        {"id": CHAIN, "actions": [{"RunRuleActions": {"rule_id": LOCK_RULE.upper()}}]},
+    )
+    assert touched("run_rule", hc, rule_id=CHAIN) == LOCK
+    assert (
+        touched("create_rule", hc, rule={"actions": [{"RunRuleActions": {"rule_id": CHAIN}}]})
+        == LOCK
+    )
+
+
+def test_a_lock_named_in_a_script_url_or_topic_is_found():
+    for action in (
+        {"RunScript": {"script": 'set_device_state("lock.front", #{locked: false})'}},
+        {"CallService": {"url": "http://hc/api/v1/devices/lock.front/state"}},
+        {"PublishMqtt": {"topic": "homecore/devices/lock/front/cmd", "payload": "{}"}},
+    ):
+        assert touched("create_rule", rule={"actions": [action]}) == LOCK, action
+
+
+def test_hiding_an_alert_that_starts_a_lock_automation_is_gated():
+    hc = _with_rules({"id": "r-fire", "trigger": {"AlertRaised": {"kind": "smoke"}},
+                      "actions": [{"SetDeviceState": {"device_id": "lock.front"}}]})  # fmt: skip
+    hc.paths["/alerts/automations"] = [
+        {"id": "r-fire", "links": [{"sources": ["kind:smoke"]}]},
+        {"id": "r-late", "links": [{"sources": ["rule:ar-lamp"]}]},
+    ]
+    assert touched("ignore_alerts", hc, ignore={"kind": "smoke", "device_id": "light.lamp"}) == LOCK
+    assert touched("ignore_alerts", hc, ignore={"kind": "low_battery",
+                                                "device_id": "light.lamp"}) == []  # fmt: skip
+
+
+def test_an_alert_rule_that_starts_a_lock_automation_is_gated():
+    rule_id = "a1e70000-0000-4000-8000-000000000001"
+    hc = _with_rules({"id": "r-late", "actions": [{"SetDeviceState": {"device_id": "lock.front"}}]})
+    hc.paths["/alert-rules"] = [{"id": rule_id, "device_ids": ["light.lamp"]}]
+    hc.paths["/alerts/automations"] = [
+        {"id": "r-late", "links": [{"sources": [f"rule:{rule_id}"]}]}
+    ]
+    assert touched("save_alert_rule", hc, rule={"device_ids": ["light.lamp"]},
+                   rule_id=rule_id.upper()) == LOCK  # fmt: skip
+    assert touched("delete_alert_rule", hc, rule_id=rule_id, automations="delete") == LOCK
+
+
+def test_a_rotation_a_rule_plays_on_the_lock_is_gated():
+    hc = _with_rules({"id": "r-play", "actions": [
+        {"PlayFromRotation": {"rotation_id": ROTATION, "device_id": "lock.front"}}]})  # fmt: skip
+    assert touched("save_rotation", hc, rotation={"device_id": "light.lamp"},
+                   rotation_id=ROTATION) == LOCK  # fmt: skip
+    assert touched("delete_rotation", rotation_id=ROTATION) == []
+
+
+def test_hiding_refused_alerts_for_the_locks_plugin_is_gated():
+    hc = HouseHomeCore()
+    next(d for d in hc.devices if d["device_id"] == "lock.front")["plugin_id"] = "plugin.locks"
+    assert (
+        touched("ignore_alerts", hc, ignore={"kind": "refused", "device_id": "plugin.locks"})
+        == LOCK
+    )
+    assert "Front door lock" in touched("ignore_alerts", ignore={"kind": "automation"})
+    assert touched("ignore_alerts", ignore={"kind": "config"}) == []
+
+
+def test_helper_settings_homecore_would_drop_are_refused():
+    hc = HouseHomeCore()
+    with using_client(hc):
+        with pytest.raises(ValueError, match="doesn't take length"):
+            run(setup.create_helper("timer", "Tea", {"length": 60}))
+        with pytest.raises(ValueError, match="takes duration_secs, repeat"):
+            run(setup.update_helper("core.timer_tea", {"seconds": 60}))
+        with pytest.raises(ValueError, match="isn't a helper"):
+            run(setup.update_helper("light.lamp", {"on": True}))
+        run(setup.create_helper("number", "Level", {"value": 3, "unit": "%"}))
+    assert hc.sent[0][2]["config"] == {"value": 3, "unit": "%"}
+
+
+def test_deleting_an_alert_rule_says_what_becomes_of_its_automations():
+    hc = HouseHomeCore()
+    with using_client(hc):
+        run(setup.delete_alert_rule("ar-1", automations="disable"))
+        with pytest.raises(ValueError):
+            run(setup.delete_alert_rule("ar-1", automations="keep"))
+    assert hc.sent == [("DELETE", "/alert-rules/ar-1?automations=disable", None)]
+
+
+@pytest.mark.parametrize(
+    ("choice", "name"),
+    [
+        ({"label": "Calm", "command": {"action": "x", "preset_id": 3}}, "Calm"),
+        ({"command": {"action": "apply_preset", "preset_id": 3}}, "3"),
+        ({"command": {"action": "play", "zone": "b", "playlist": "Jazz"}}, "Jazz"),
+        ({"command": {"action": "next"}}, "next"),
+        ({"command": {"action": "x", "shuffle": True}}, "true"),
+        ({"command": "raw"}, '"raw"'),
+    ],
+)
+def test_an_older_core_s_choice_names_match_homecore_s(choice, name):
+    assert house._choice_words(choice) == name
+
+
+def test_todays_all_day_events_count_and_past_timed_ones_dont():
+    hc = HouseHomeCore()
+    hc.paths["/calendars"] = [{"id": "bins"}]
+    hc.paths["/calendars/bins/events"] = {"events": [
+        {"summary": "Bin day", "start": _at(hours=-5), "is_all_day": True},
+        {"summary": "Dentist", "start": _at(hours=-2), "is_all_day": False},
+        {"summary": "Recycling", "start": _at(days=2), "is_all_day": False},
+    ]}  # fmt: skip
+    with using_client(hc):
+        got = run(house.calendar_events())
+    assert [e["summary"] for e in got["events"]] == ["Bin day", "Recycling"]
+    _path, params = hc.got[-1]
+    assert params["from"] < NOW.isoformat()
+
+
+def test_hiding_a_kind_names_only_security_devices_that_can_raise_it():
+    hc = _secure(HouseHomeCore(), "nest.hall", name="Hall smoke", attributes={"smoke": False})
+    got = touched("ignore_alerts", hc, ignore={"kind": "smoke"})
+    assert got == ["Hall smoke"]
+    # A lock that has never jammed still can.
+    assert touched("ignore_alerts", ignore={"kind": "jammed"}) == LOCK

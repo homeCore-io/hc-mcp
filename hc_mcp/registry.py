@@ -241,7 +241,8 @@ TOOLS: tuple[ToolSpec, ...] = (
     ToolSpec("get_scene", house.get_scene, scopes=("scenes:read",),
              step=lambda _a, r: f"Read {r.get('name') if isinstance(r, dict) else 'the scene'}"),
     ToolSpec("calendar_events", house.calendar_events, scopes=("automations:read",),
-             step=_count("calendar events", "Found")),
+             step=lambda _a, r: _count("calendar events", "Found")(
+                 _a, r.get("events") if isinstance(r, dict) else r)),
     ToolSpec("list_alert_rules", house.list_alert_rules, scopes=("automations:read",),
              step=_fixed("Read the alert rules")),
     ToolSpec("list_rule_groups", house.list_rule_groups, scopes=("automations:read",),

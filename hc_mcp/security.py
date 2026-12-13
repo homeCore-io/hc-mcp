@@ -11,6 +11,7 @@ and ``security`` in ``HC_MCP_ALLOW_WRITE`` for the MCP server. Both ask
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 from typing import Any
 
 import httpx
@@ -43,9 +44,28 @@ SETUP_TOOLS = (
     "delete_alert_rule",
     "ignore_alerts",
 )
-#: Alert kinds no device raises: an ignore of only these hides nothing
-#: about a lock.
-NOT_DEVICE_ALERTS = ("automation", "config", "refused")
+#: Tools that act on one device by its id, as ``command_device`` does,
+#: under their own argument's name. A device marked Security (an "Armed"
+#: mode, a relock timer) is as much a lock's business as the lock.
+DEVICE_TOOLS = {
+    "set_mode": "mode_id",
+    "timer": "timer_id",
+    "update_helper": "helper_id",
+    "delete_helper": "helper_id",
+    "update_device": "device_id",
+}
+#: Alert kinds homeCore raises about a device, which an automation's alert
+#: trigger can name (``kind:<kind>``).
+DEVICE_ALERT_KINDS = ("wet", "smoke", "carbon_monoxide", "offline", "jammed", "low_battery")
+#: The attributes that raise each kind, as homeCore checks them
+#: (hc-core alerts.rs). ``offline`` is any device's.
+ALERT_ATTRIBUTES = {
+    "wet": {"water_detected", "leak", "wet"},
+    "smoke": {"smoke", "smoke_detected"},
+    "carbon_monoxide": {"co_detected"},
+    "jammed": {"jammed", "last_alert"},
+    "low_battery": {"battery_pct", "battery", "battery_level", "battery_low"},
+}
 
 CHECKED = (
     "command_device",
@@ -53,6 +73,7 @@ CHECKED = (
     "run_scene",
     "play_rotation",
     "set_rule_group",
+    *DEVICE_TOOLS,
     *RULE_TOOLS,
     *PLUGIN_ACTION_TOOLS,
     *SETUP_TOOLS,
@@ -92,6 +113,20 @@ async def touched(tool: str, args: dict) -> list[str]:
     ids: set[str] = set()
     if tool == "command_device":
         ids = {args.get("device_id")} & secure.keys()
+    elif tool in DEVICE_TOOLS:
+        device = args.get(DEVICE_TOOLS[tool])
+        ids = {device} & secure.keys()
+        if tool in ("update_helper", "delete_helper"):
+            # Deleting a helper turns off the automations that use it, and
+            # changing one changes when they run: "when the timer ends, lock
+            # the door" is the lock's business, as disable_rule on it is.
+            by_id = {d.get("device_id"): d for d in devices}
+            ids |= await _reach(c, await _rules_naming(c, device, by_id), secure)
+        if tool == "update_device" and args.get("name"):
+            # A name a security device answers to, given to another device:
+            # rules find devices by name when they load, so the lock's rules
+            # could reach this one instead.
+            ids |= _named({args["name"]}, secure)
     elif tool == "bulk_command":
         ids = {e.get("device_id") for e in args.get("commands") or [] if isinstance(e, dict)}
         ids &= secure.keys()
@@ -120,29 +155,20 @@ async def touched(tool: str, args: dict) -> list[str]:
             device = rotation.get("device_id")
         ids = {device} & secure.keys()
     elif tool in RULE_TOOLS:
-        ids = strings_in(args.get("rule"))
+        strings = strings_in(args.get("rule"))
         if args.get("rule_id"):
             # The rule as it is too: an update that leaves the lock out still
             # changes what happens to the lock. A lookup that fails for any
             # reason but a missing rule raises, rather than letting it pass.
-            try:
-                ids |= strings_in(await c.get_automation(args["rule_id"]))
-            except httpx.HTTPStatusError as e:
-                if e.response.status_code != 404:
-                    raise
-        ids |= await _through_scenes_and_rotations(c, ids)
-        ids = (ids & secure.keys()) | _named(ids, secure)
+            strings |= await _rule_strings(c, args["rule_id"])
+        ids = await _reach(c, strings, secure)
     elif tool == "set_rule_group":
         # Every automation in the group, as each would be checked alone.
         group = await c.get(f"/automations/groups/{seg(args.get('group_id'))}")
+        strings: set[str] = set()
         for rule_id in group.get("rule_ids") or []:
-            try:
-                ids |= strings_in(await c.get_automation(rule_id))
-            except httpx.HTTPStatusError as e:
-                if e.response.status_code != 404:
-                    raise
-        ids |= await _through_scenes_and_rotations(c, ids)
-        ids = (ids & secure.keys()) | _named(ids, secure)
+            strings |= await _rule_strings(c, rule_id)
+        ids = await _reach(c, strings, secure)
     elif tool in SETUP_TOOLS:
         ids = await _setup_touches(c, tool, args, secure)
     elif tool in PLUGIN_ACTION_TOOLS:
@@ -176,28 +202,185 @@ async def _setup_touches(c: Any, tool: str, args: dict, secure: dict[str, dict])
         if args.get("rotation_id"):
             now = await _existing(c, f"/rotations/{seg(args['rotation_id'])}")
             ids.add(now.get("device_id"))
+            # A rule step may play it on another device of the kind
+            # (PlayFromRotation's device_id): changing its commands changes
+            # what that device is sent.
+            ids |= await _played_on(c, args["rotation_id"])
     elif tool in ("save_alert_rule", "delete_alert_rule"):
         ids |= set((args.get("rule") or {}).get("device_ids") or [])
         if args.get("rule_id"):
             rules = await c.get("/alert-rules")
             now = next((r for r in rules if same_id(r.get("id"), args["rule_id"])), {})
             ids |= set(now.get("device_ids") or [])
+            # The automations its alerts start: turning it off, changing
+            # when it fires or deleting it (and with it, perhaps, them) is
+            # their business too.
+            want = _uuid(args["rule_id"])
+            ids |= await _reach(
+                c,
+                await _started_by_alerts(c, lambda s: _uuid(s.removeprefix("rule:")) == want),
+                secure,
+            )
     elif tool == "ignore_alerts":
         ignore = args.get("ignore") or {}
-        if ignore.get("kind") in NOT_DEVICE_ALERTS:
-            return set()
-        if ignore.get("device_id"):
-            ids.add(ignore["device_id"])
-        elif ignore.get("rule_id"):
-            rules = await c.get("/alert-rules")
-            rule = next((r for r in rules if same_id(r.get("id"), ignore["rule_id"])), {})
-            ids |= set(rule.get("device_ids") or [])
-        elif ignore.get("plugin_id"):
-            ids |= {i for i, d in secure.items() if d.get("plugin_id") == ignore["plugin_id"]}
-        else:
-            # Every device's alerts of a kind: the locks' among them.
-            ids |= set(secure)
+        ids |= await _hidden(c, ignore, secure)
+        # An ignored alert is never raised, so the automations it would
+        # start never run: "on smoke, unlock the front door".
+        ids |= await _reach(c, await _started_by_alerts(c, _source_matcher(ignore)), secure)
     return {i for i in ids if isinstance(i, str)} & secure.keys()
+
+
+async def _hidden(c: Any, ignore: dict, secure: dict[str, dict]) -> set[str]:
+    """The security devices whose alerts an ignore could hide."""
+    kind = ignore.get("kind")
+    if kind == "config":
+        # About homeCore's own files, never a device.
+        return set()
+    if ignore.get("device_id"):
+        if kind == "refused":
+            # A refused alert's device_id is the plugin refused: hiding it
+            # hides a plugin trying to take another's devices.
+            owned = {i for i, d in secure.items() if d.get("plugin_id") == ignore["device_id"]}
+            return owned or {ignore["device_id"]}
+        return {ignore["device_id"]}
+    if ignore.get("rule_id"):
+        rules = await c.get("/alert-rules")
+        rule = next((r for r in rules if same_id(r.get("id"), ignore["rule_id"])), {})
+        return set(rule.get("device_ids") or [])
+    if ignore.get("plugin_id"):
+        return {i for i, d in secure.items() if d.get("plugin_id") == ignore["plugin_id"]}
+    if kind in ALERT_ATTRIBUTES:
+        # Every device's alerts of the kind: those of the security devices
+        # that can raise it (a door sensor raises no smoke alert).
+        attrs = ALERT_ATTRIBUTES[kind]
+        return {
+            i
+            for i, d in secure.items()
+            if attrs & set((d.get("attributes") or {}).keys())
+            # A lock that has never jammed may not say so yet.
+            or (kind == "jammed" and d.get("device_type") == "lock")
+        }
+    # Every device's alerts of every kind, or of one any device can raise
+    # (offline), or an automation turned off over one, a plugin refused one.
+    return set(secure)
+
+
+def _source_matcher(ignore: dict) -> Callable[[str], bool]:
+    """Which alert sources (``rule:<id>``, ``kind:<kind>``,
+    ``plugin:<id>/<topic>``, as ``GET /alerts/automations`` lists them) an
+    ignore covers. Erring wide: a source it might cover counts."""
+    kind = ignore.get("kind")
+    if kind in ("config", "refused", "automation"):
+        return lambda _s: False  # no alert trigger names these
+    if kind in DEVICE_ALERT_KINDS:
+        return lambda s: s == f"kind:{kind}"
+    if kind == "rule" or ignore.get("rule_id"):
+        want = _uuid(ignore.get("rule_id"))
+        return lambda s: (
+            s.startswith("rule:") and (want is None or _uuid(s.removeprefix("rule:")) == want)
+        )
+    if kind == "plugin" or ignore.get("plugin_id"):
+        prefix = "plugin:"
+        if ignore.get("plugin_id"):
+            prefix += f"{ignore['plugin_id']}/"
+            if ignore.get("topic"):
+                return lambda s: s == f"{prefix}{ignore['topic']}"
+        return lambda s: s.startswith(prefix)
+    # A device's alerts, of any kind.
+    return lambda _s: True
+
+
+async def _started_by_alerts(c: Any, matches: Callable[[str], bool]) -> set[str]:
+    """Every string of the automations an alert source *matches* starts."""
+    out: set[str] = set()
+    for auto in await c.get("/alerts/automations"):
+        sources = [s for link in auto.get("links") or [] for s in link.get("sources") or []]
+        if any(isinstance(s, str) and matches(s) for s in sources):
+            out |= await _rule_strings(c, auto.get("id"))
+    return out
+
+
+async def _played_on(c: Any, rotation_id: str) -> set[str]:
+    """The devices automations play a rotation on instead of its own: the
+    ``device_id`` beside its id in a rule step."""
+    out: set[str] = set()
+    for rule in await c.list_automations():
+        stack: list[Any] = [rule]
+        while stack:
+            v = stack.pop()
+            if isinstance(v, dict):
+                names_it = any(same_id(x, rotation_id) for x in v.values() if isinstance(x, str))
+                if names_it and isinstance(v.get("device_id"), str):
+                    out.add(v["device_id"])
+                stack.extend(v.values())
+            elif isinstance(v, list):
+                stack.extend(v)
+    return out
+
+
+async def _rule_strings(c: Any, rule_id: Any) -> set[str]:
+    """Every string in an automation; none when it is gone. Any other
+    failure raises, rather than letting the change pass."""
+    try:
+        return strings_in(await c.get_automation(rule_id))
+    except httpx.HTTPStatusError as e:
+        if e.response.status_code != 404:
+            raise
+        return set()
+
+
+async def _rules_naming(c: Any, device_id: Any, devices: dict[str, dict]) -> set[str]:
+    """Every string of the automations that name a device, by id or by a
+    name homeCore resolves to it."""
+    if not isinstance(device_id, str):
+        return set()
+    target = {device_id: devices.get(device_id) or {"device_id": device_id}}
+    out: set[str] = set()
+    for rule in await c.list_automations():
+        s = strings_in(rule)
+        if _mentioned(s, target):
+            out |= s
+    return out
+
+
+async def _reach(c: Any, strings: set[str], secure: dict[str, dict]) -> set[str]:
+    """The security devices automations with these *strings* reach: named
+    in them, or through what they name. Automations they run by id
+    (``RunRuleActions``, ``PauseRule``…) are followed in turn, then the
+    scenes and rotations any of them name."""
+    strings = set(strings)
+    rules: dict[uuid.UUID, dict] | None = None
+    followed: set[uuid.UUID] = set()
+    frontier = set(strings)
+    while frontier:
+        wanted = {u for u in (_uuid(s) for s in frontier) if u is not None} - followed
+        if not wanted:
+            break
+        if rules is None:
+            rules = {u: r for r in await c.list_automations() if (u := _uuid(r.get("id")))}
+        new: set[str] = set()
+        for u in wanted:
+            followed.add(u)
+            if u in rules:
+                new |= strings_in(rules[u])
+        frontier = new - strings
+        strings |= new
+    strings |= await _through_scenes_and_rotations(c, strings)
+    return _mentioned(strings, secure)
+
+
+def _mentioned(strings: set[str], devices: dict[str, dict]) -> set[str]:
+    """The *devices* these strings name: by id, by a name homeCore resolves,
+    or inside longer text — a script's ``set_device_state("lock.front",
+    …)``, a URL, or the device's MQTT topic
+    (``homecore/devices/<instance>/<local id>/cmd``)."""
+    out = (strings & devices.keys()) | _named(strings, devices)
+    for device_id in devices.keys() - out:
+        instance, _, local = device_id.partition(".")
+        topic = f"homecore/devices/{instance}/{local}/" if local else None
+        if any(device_id in s or (topic and topic in s) for s in strings):
+            out.add(device_id)
+    return out
 
 
 def _name_key(value: str) -> str:

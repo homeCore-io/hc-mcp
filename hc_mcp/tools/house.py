@@ -152,15 +152,29 @@ def _choices(choices: list[dict], names: list[str]) -> list[dict]:
 
 
 def _choice_words(choice: dict) -> str:
-    label = (choice.get("label") or "").strip()
-    if label:
+    """A choice's name as homeCore gives it (``RotationChoice::name``): its
+    label, else its command's first parameter (keys in sorted order, as
+    homeCore keeps them), else the action, else the command itself."""
+    label = choice.get("label")
+    if isinstance(label, str) and label.strip():
         return label
     command = choice.get("command")
-    if isinstance(command, dict):
-        for key, value in command.items():
-            if key != "action":
-                return value if isinstance(value, str) else str(value)
-    return str(command)
+    if not isinstance(command, dict):
+        return _json(command)
+    for key in sorted(command):
+        if key != "action":
+            value = command[key]
+            return value if isinstance(value, str) else _json(value)
+    if isinstance(command.get("action"), str):
+        return command["action"]
+    return _json(command)
+
+
+def _json(value: object) -> str:
+    """JSON as homeCore writes it: compact, keys sorted."""
+    import json
+
+    return json.dumps(value, separators=(",", ":"), sort_keys=True, ensure_ascii=False)
 
 
 async def play_rotation(rotation_id: str, device_id: str | None = None) -> dict:
@@ -290,16 +304,27 @@ async def get_scene(scene_id: str) -> dict:
     }
 
 
-async def calendar_events(days: int = 14, calendar_id: str | None = None) -> list[dict]:
+#: The most events calendar_events returns; ``more`` says when there were
+#: others.
+CALENDAR_EVENTS_MAX = 100
+
+
+async def calendar_events(days: int = 14, calendar_id: str | None = None) -> dict:
     """Events coming up in the house's calendars (holidays, bin days, trash
     pickup, school terms...) from now until ``days`` ahead (1 to 400), in
-    every calendar or only ``calendar_id``. Each with its calendar, summary,
-    start and end."""
+    every calendar or only ``calendar_id``: ``events``, each with its
+    calendar, summary, start and whether it is all day (today's all-day
+    events included), soonest first, at most 100; ``more``
+    is true when there were others (ask for fewer days or one calendar)."""
     from datetime import UTC, datetime, timedelta
 
     days = max(1, min(int(days), 400))
     now = datetime.now(UTC)
-    window = {"from": now.isoformat(), "to": (now + timedelta(days=days)).isoformat()}
+    # homeCore gives events starting in the window, and an all-day event
+    # starts at midnight: from now alone, today's bin day was missing. A day
+    # back, keeping only the all-day events that are still today's.
+    since = now - timedelta(days=1)
+    window = {"from": since.isoformat(), "to": (now + timedelta(days=days)).isoformat()}
     calendars = await client().get("/calendars")
     ids = [c.get("id") for c in calendars if c.get("id")]
     if calendar_id is not None:
@@ -309,12 +334,22 @@ async def calendar_events(days: int = 14, calendar_id: str | None = None) -> lis
             )
         ids = [calendar_id]
     out = []
+    cut = False
     for cid in ids:
-        got = await client().get(f"/calendars/{seg(cid)}/events", **window)
-        for e in got.get("events") or []:
+        # One more than the most kept, so a calendar cut short is known:
+        # homeCore stops at its limit without saying so.
+        got = await client().get(
+            f"/calendars/{seg(cid)}/events", **window, limit=CALENDAR_EVENTS_MAX + 1
+        )
+        events = got.get("events") or []
+        cut = cut or len(events) > CALENDAR_EVENTS_MAX
+        for e in events:
+            if not e.get("is_all_day") and _when(e.get("start")) < now:
+                continue
             out.append({"calendar": cid, **e})
-    out.sort(key=lambda e: str(e.get("start") or ""))
-    return out
+    out.sort(key=lambda e: _when(e.get("start")))
+    more = cut or len(out) > CALENDAR_EVENTS_MAX
+    return {"events": out[:CALENDAR_EVENTS_MAX], "more": more}
 
 
 async def list_alert_rules() -> dict:
@@ -358,3 +393,15 @@ async def notify_channels() -> list:
     (Pushover, email, Telegram...), by name; ``all`` sends to every one."""
     got = await client().get("/notify/channels")
     return got.get("channels", []) if isinstance(got, dict) else got
+
+
+def _when(value: object):
+    """An event's start as a time, for comparing with now; an unreadable one
+    counts as coming, so it is shown rather than lost."""
+    from datetime import UTC, datetime
+
+    try:
+        t = datetime.fromisoformat(str(value))
+    except ValueError:
+        return datetime.max.replace(tzinfo=UTC)
+    return t if t.tzinfo else t.replace(tzinfo=UTC)

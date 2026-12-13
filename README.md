@@ -98,7 +98,7 @@ and alerts and says what it couldn't read.
 | `save_scene` / `delete_scene` | `house_setup` | POST `/scenes`, PUT or DELETE `/scenes/:id` |
 | `save_rotation` / `delete_rotation` | `house_setup` | POST `/rotations`, PUT or DELETE `/rotations/:id` |
 | `create_helper` / `update_helper` / `delete_helper` | `house_setup` | POST `/glue`, PATCH or DELETE `/glue/:id` |
-| `save_alert_rule` / `delete_alert_rule` | `house_setup` | POST `/alert-rules`, PUT or DELETE `/alert-rules/:id` |
+| `save_alert_rule` / `delete_alert_rule` | `house_setup` | POST `/alert-rules`, PUT or DELETE `/alert-rules/:id` (`automations=disable` or `delete` for a rule that starts automations) |
 | `ignore_alerts` / `unignore_alerts` | `house_setup` | POST `/alert-ignores`, DELETE `/alert-ignores/:id` |
 
 Set `HC_MCP_ALLOW_WRITE` to a comma-separated list of categories (or

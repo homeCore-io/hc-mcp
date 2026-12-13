@@ -19,9 +19,22 @@ PLUGIN_OPS = ("start", "stop", "restart")
 LOG_LEVELS = ("error", "warn", "info", "debug", "trace")
 
 
+#: Said with a 403: the key, not the person, is usually what lacks the
+#: scope. A key made by an older ``hc-mcp setup`` has no devices:write or
+#: scenes:write, which the house-setup tools need (0.2.2).
+FORBIDDEN_HINT = (
+    " homeCore refused it: the person asking, or the API key hc-mcp uses, lacks the "
+    "permission. In the app, restarting the Assistant (Settings > Plugins) gets it a "
+    "new key; for the MCP server, make a new key with `hc-mcp setup`, which asks for "
+    "everything the tools use."
+)
+
+
 def _fail(label: str, e: httpx.HTTPStatusError) -> RuntimeError:
+    hint = FORBIDDEN_HINT if e.response.status_code == 403 else ""
     return RuntimeError(
-        f"{label} failed: HTTP {e.response.status_code} — {e.response.text or '(empty body)'}"
+        f"{label} failed: HTTP {e.response.status_code} — "
+        f"{e.response.text or '(empty body)'}.{hint}"
     )
 
 

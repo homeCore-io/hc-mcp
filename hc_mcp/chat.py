@@ -817,7 +817,9 @@ class Turn:
                 parts.append(f"rename it {args['name']}")
             if args.get("room") is not None:
                 parts.append(
-                    f"move it to {args['room']}" if args["room"] else "take it out of its room"
+                    f"move it to {args['room']}"
+                    if args["room"]
+                    else "put it back in its plugin's room"
                 )
             return {name: (f"{device}: {' and '.join(parts)}", "Save")}
         if name == "bring_back_device":
@@ -852,7 +854,11 @@ class Turn:
             verb = "Change" if args.get("rule_id") else "Make"
             return {name: (f"{verb} the alert rule {rule.get('name', '')}", "Save it")}
         if name == "delete_alert_rule":
-            return {name: ("Delete the alert rule", "Delete it")}
+            then = {
+                "disable": ", and turn off the automations only it starts",
+                "delete": ", and delete the automations only it starts",
+            }.get(str(args.get("automations")), "")
+            return {name: (f"Delete the alert rule{then}", "Delete it")}
         if name == "ignore_alerts":
             ignore = args.get("ignore") or {}
             what = ", ".join(

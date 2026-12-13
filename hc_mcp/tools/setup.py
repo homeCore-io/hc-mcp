@@ -13,6 +13,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..homecore_client import seg
+from ..server_state import client
 from .operations import _send
 
 HELPER_TYPES = (
@@ -29,11 +30,43 @@ HELPER_TYPES = (
     "schedule",
 )
 
+#: The settings each helper type takes, as homeCore reads them (create_glue
+#: and glue_config_keys): any other key it would drop without a word.
+HELPER_SETTINGS = {
+    "switch": (),
+    "button": (),
+    "timer": ("duration_secs", "repeat"),
+    "counter": ("step", "min", "max"),
+    "number": ("value", "min", "max", "step", "unit"),
+    "select": ("options",),
+    "text": ("max_length",),
+    "datetime": ("has_date", "has_time"),
+    "group": ("members", "member_ids", "attribute", "mode", "expect"),
+    "threshold": ("source_device_id", "source_attribute", "threshold", "hysteresis"),
+    "schedule": ("blocks",),
+}
+
+
+def _check_settings(helper_type: str, config: dict, creating: bool) -> None:
+    """Refuse settings homeCore would drop: a typo, or a key of another type."""
+    known = HELPER_SETTINGS.get(helper_type, ())
+    if not creating:
+        # A number's value is its value, set with command_device.
+        known = tuple(k for k in known if k != "value")
+    unknown = sorted(set(config) - set(known))
+    if unknown:
+        takes = ", ".join(known) or "no settings"
+        raise ValueError(
+            f"a {helper_type} helper doesn't take {', '.join(unknown)}; it takes {takes}"
+        )
+
 
 async def update_device(device_id: str, name: str | None = None, room: str | None = None) -> Any:
     """Rename a device, or move it to another room (``room``: a room id from
-    ``list_rooms``; an empty string takes it out of any room). Give at least
-    one. Automations keep working: they follow the device by id.
+    ``list_rooms``; an empty string puts it back in the room its plugin
+    gives it, or none). Give at least one. Automations that use its id are
+    unaffected; one that names it by its old name won't find it after a
+    rename (``stale_rule_refs`` lists those).
 
     Write-gated: requires ``HC_MCP_ALLOW_WRITE=house_setup`` (or ``all``)."""
     body: dict[str, Any] = {}
@@ -128,6 +161,7 @@ async def create_helper(type: str, name: str, config: dict | None = None) -> Any
     Write-gated: requires ``HC_MCP_ALLOW_WRITE=house_setup`` (or ``all``)."""
     if type not in HELPER_TYPES:
         raise ValueError(f"type must be one of {', '.join(HELPER_TYPES)}")
+    _check_settings(type, config or {}, creating=True)
     if not name.strip():
         raise ValueError("a helper needs a name")
     local = "_".join(
@@ -153,6 +187,11 @@ async def update_helper(helper_id: str, config: dict) -> Any:
     Write-gated: requires ``HC_MCP_ALLOW_WRITE=house_setup`` (or ``all``)."""
     if not isinstance(config, dict) or not config:
         raise ValueError("config must hold at least one setting to change")
+    helper = await client().get(f"/devices/{seg(helper_id)}")
+    helper_type = helper.get("device_type") if isinstance(helper, dict) else None
+    if helper_type not in HELPER_SETTINGS:
+        raise ValueError(f"{helper_id!r} isn't a helper; list_helpers gives their ids.")
+    _check_settings(helper_type, config, creating=False)
     return await _send("PATCH", f"/glue/{seg(helper_id)}", "update_helper", {"config": config})
 
 
@@ -188,11 +227,22 @@ async def save_alert_rule(rule: dict, rule_id: str | None = None) -> Any:
     return await _send("POST", "/alert-rules", "save_alert_rule", body)
 
 
-async def delete_alert_rule(rule_id: str) -> Any:
+async def delete_alert_rule(rule_id: str, automations: str | None = None) -> Any:
     """Delete an alert time rule (``rule_id`` from ``list_alert_rules``).
 
+    A rule that starts automations isn't deleted until ``automations`` says
+    what becomes of the ones only it starts: ``disable`` keeps them, turned
+    off; ``delete`` deletes them. Without it, homeCore refuses and names
+    them: tell the person and ask which. An automation with another trigger
+    keeps running on that one either way.
+
     Write-gated: requires ``HC_MCP_ALLOW_WRITE=house_setup`` (or ``all``)."""
-    return await _send("DELETE", f"/alert-rules/{seg(rule_id)}", "delete_alert_rule")
+    path = f"/alert-rules/{seg(rule_id)}"
+    if automations is not None:
+        if automations not in ("disable", "delete"):
+            raise ValueError("automations must be disable or delete")
+        path += f"?automations={automations}"
+    return await _send("DELETE", path, "delete_alert_rule")
 
 
 async def ignore_alerts(ignore: dict) -> Any:
