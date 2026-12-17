@@ -386,6 +386,11 @@ class AssistantPlugin(PluginBase):
     def _check_admin_key(self, key: str) -> str | None:
         """Why *key* won't do as the admin key, or ``None`` when it will: asked
         of homeCore itself, on a page only an admin may read."""
+        if not key.startswith("hc_sk_"):
+            return (
+                "That isn't a homeCore API key: they start with hc_sk_. Copy the key shown "
+                "when it was made (or give it a new secret), and paste it again."
+            )
         access = self.api_access
         if access is None:
             return "The assistant has no access to homeCore yet, so the key can't be checked. Try again in a minute."
@@ -399,8 +404,15 @@ class AssistantPlugin(PluginBase):
             logger.warning("admin key check: homeCore didn't answer: %s", exc)
             return f"homeCore didn't answer, so the key can't be checked ({exc})."
         if r.status_code == 401:
+            try:
+                why = r.json().get("error") or ""
+            except ValueError:
+                why = ""
+            if "revoked or expired" in str(why):
+                return "homeCore says this key is revoked or has expired. Make a new one in Settings > People > API keys."
             return (
-                "homeCore doesn't know this key. Copy it again from Settings > People > API keys."
+                "homeCore doesn't know this key. It is shown only once, when it is made: in "
+                "Settings > People > API keys, give it a new secret and paste that."
             )
         if r.status_code == 403:
             return (
