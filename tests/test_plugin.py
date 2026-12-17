@@ -241,6 +241,10 @@ def test_an_admin_key_is_checked_with_homecore_and_never_sent_back(made, monkeyp
     assert reply(p)["ok"] is False and "isn't an admin's" in reply(p)["error"]
     send(p, "settings_set", "r2", caller=ADMIN, admin_key="hc_sk_gone")
     assert "doesn't know this key" in reply(p, "r2")["error"]
+    # Not a homeCore key at all (what was on the clipboard): not even asked.
+    before = len(asked)
+    send(p, "settings_set", "r5", caller=ADMIN, admin_key="sk-ant-api03-xyz")
+    assert "isn't a homeCore API key" in reply(p, "r5")["error"] and len(asked) == before
     send(p, "settings_set", "r3", caller=ADMIN, admin_key="hc_sk_admin")
     assert reply(p, "r3")["ok"] is True and reply(p, "r3")["admin_key_set"] is True
     assert asked[-1] == "http://127.0.0.1:8080/api/v1/diagnostics"
