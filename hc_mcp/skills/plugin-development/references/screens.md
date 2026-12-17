@@ -93,7 +93,7 @@ falls back to its generic ones whenever a screen is missing or fails.
 | `respond(requestId, response)` | answers an `awaiting_user` stage (app after 0.1.73) |
 | `upload(action, file, params)` | sends a file (up to 32 MiB) to an action; Rust plugins only |
 | `fileUrl(path)` | the address of a picture the plugin keeps (Rust `with_files_dir`) |
-| `config` | its settings file (admins): `get()`, `patch(section, values)`, `restartPlugin()` |
+| `config` | its settings file (admins): `get()`, `patch(section, values)`, `replaceTables(section, items)` (replaces a whole array of tables such as `[[bridges]]`; give whole rows as `get()` returned them, masked secrets left as they are; a missing key is removed), `restartPlugin()` |
 | `store` | JSON documents the app keeps for its screens, up to 2 MiB each: `get`, `put`, `remove` |
 | `fetch(path)` | homeCore's API under `/api/v1`, as the person using it |
 | `units` | `show(value, schemaUnit)`, `toCore(value, unit)`, `subscribe(f)` |
@@ -105,9 +105,9 @@ falls back to its generic ones whenever a screen is missing or fails.
 | `api`, `pluginId`, `appVersion` | the interface version (1), the plugin's id, the app's version |
 
 Members added after the first release (`fetch`, `upload`, `store`, `units`,
-`fileUrl`, `alerts`, `rive`, `stream`, `respond`, `user`) may be absent on an
-older app. Check before use (`typeof host.stream === 'function'`) and fall
-back.
+`fileUrl`, `alerts`, `rive`, `stream`, `respond`, `user`,
+`config.replaceTables`) may be absent on an older app. Check before use
+(`typeof host.stream === 'function'`) and fall back.
 
 A screen runs inside the app as the person using it. Everything on `host` is
 still scoped to the plugin's own devices and actions.

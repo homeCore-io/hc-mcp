@@ -374,6 +374,7 @@ class Turn:
         units: str | None = None,
         save: Callable[[Chat], None] = lambda _c: None,
         key_scopes: list[str] | None = None,
+        admin_key: bool = False,
     ) -> None:
         self.ctx = ctx
         self.provider = provider
@@ -388,6 +389,7 @@ class Turn:
             role=caller.get("role"),
             enabled=settings.enabled_categories(),
             key_scopes=key_scopes,
+            admin_key=admin_key,
         )
         self.by_name = {t.name: t for t in self.tools}
         self._security_ids: set[str] | None = None

@@ -39,7 +39,7 @@ def test_chat_only_tools_stay_off_the_mcp_server():
 
 
 def test_an_admin_with_everything_on_gets_every_chat_tool():
-    got = names(scopes=ADMIN["scopes"], role="admin", enabled=ALL_ON)
+    got = names(scopes=ADMIN["scopes"], role="admin", enabled=ALL_ON, admin_key=True)
     assert got == {t.name for t in registry.TOOLS if t.chat}
 
 
@@ -73,15 +73,36 @@ def test_the_plugins_own_key_limits_too():
     assert "command_device" not in got and "list_rules" not in got
 
 
-def test_log_tools_are_mcp_only():
+ADMIN_TOOLS = {
+    "core_logs",
+    "plugin_logs",
+    "find_recent_errors",
+    "log_summary",
+    "broker_connections",
+    "broker_deny",
+    "plugin_runtimes",
+    "list_backups",
+}
+
+
+def test_admin_tools_need_the_admin_key():
+    # The plugin's own key is never an admin: without the admin key they'd fail.
     got = names(scopes=ADMIN["scopes"], role="admin", enabled=ALL_ON)
-    assert not got & {"core_logs", "plugin_logs", "find_recent_errors"}
+    assert not got & ADMIN_TOOLS
+    got = names(scopes=ADMIN["scopes"], role="admin", enabled=ALL_ON, admin_key=True)
+    assert ADMIN_TOOLS <= got
+    # Never for anyone else, key or not.
+    got = names(scopes=MEMBER["scopes"], role=MEMBER["role"], enabled=ALL_ON, admin_key=True)
+    assert not got & ADMIN_TOOLS
 
 
 def test_admin_only_tools_need_the_admin_role():
     spec = registry.ToolSpec("x", registry.BY_NAME["list_devices"].fn, admin_only=True)
     assert registry.allowed_in_chat(spec, scopes=ADMIN["scopes"], role="admin", enabled=set())
     assert not registry.allowed_in_chat(spec, scopes=ADMIN["scopes"], role="user", enabled=set())
+    assert not registry.allowed_in_chat(
+        spec, scopes=ADMIN["scopes"], role="admin", enabled=set(), admin_key=False
+    )
 
 
 def test_drafting_an_automation_requires_plain_words():

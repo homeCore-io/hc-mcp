@@ -226,6 +226,49 @@ def test_a_chat_end_to_end_and_kept_for_its_owner_only(made):
     assert reply(p, "l3")["chats"] == []
 
 
+def test_an_admin_key_is_checked_with_homecore_and_never_sent_back(made, monkeypatch):
+    p, *_ = made
+    grant(p)
+    answers = {"hc_sk_member": 403, "hc_sk_gone": 401, "hc_sk_admin": 200}
+    asked = []
+
+    def get(url, headers, timeout):
+        asked.append(url)
+        return MagicMock(status_code=answers[headers["Authorization"].removeprefix("Bearer ")])
+
+    monkeypatch.setattr(plugin_mod.httpx, "get", get)
+    send(p, "settings_set", "r1", caller=ADMIN, admin_key="hc_sk_member")
+    assert reply(p)["ok"] is False and "isn't an admin's" in reply(p)["error"]
+    send(p, "settings_set", "r2", caller=ADMIN, admin_key="hc_sk_gone")
+    assert "doesn't know this key" in reply(p, "r2")["error"]
+    send(p, "settings_set", "r3", caller=ADMIN, admin_key="hc_sk_admin")
+    assert reply(p, "r3")["ok"] is True and reply(p, "r3")["admin_key_set"] is True
+    assert asked[-1] == "http://127.0.0.1:8080/api/v1/diagnostics"
+    everything = json.dumps([c[0] for c in p._client.publish.call_args_list])
+    assert "hc_sk_admin" not in everything
+    # Cleared with an empty one, which needs no check.
+    send(p, "settings_set", "r4", caller=ADMIN, admin_key="")
+    assert reply(p, "r4")["admin_key_set"] is False
+
+
+def test_an_admins_chat_uses_the_admin_key_and_a_members_never(made, monkeypatch):
+    p, hc, script, providers = made
+    keys = []
+    p.client_factory = lambda access: (keys.append(access.key), hc)[1]
+    monkeypatch.setattr(plugin_mod.httpx, "get", lambda *a, **k: MagicMock(status_code=200))
+    send(p, "settings_set", "r1", caller=ADMIN, api_key="k")
+    grant(p)
+    send(p, "settings_set", "r2", caller=ADMIN, admin_key="hc_sk_admin")
+    script += [{"text": "Fine."}, {"text": "Fine."}]
+    send(p, "chat", "c1", caller=ADMIN, text="Any errors?")
+    join_actions()
+    send(p, "chat", "c2", caller=MEMBER, text="Any errors?")
+    join_actions()
+    assert keys == ["hc_sk_admin", "hc_sk_plugin"]
+    offered = [{t["name"] for t in fp.requests[0]["tools"]} for fp in providers[-2:]]
+    assert "core_logs" in offered[0] and "core_logs" not in offered[1]
+
+
 def test_the_confirm_card_is_answered_through_respond(made):
     p, hc, script, _ = made
     send(p, "settings_set", "r1", caller=ADMIN, api_key="k")

@@ -1,5 +1,5 @@
-"""The Assistant plugin's settings: the Claude API key, the model, what it may
-do, and how long chats are kept.
+"""The Assistant plugin's settings: the Claude API key, an admin key for
+homeCore, the model, what it may do, and how long chats are kept.
 
 Kept in ``settings.json`` in the plugin's data folder, readable by the plugin's
 own user only, because it holds the key. Nothing here goes into homeCore's
@@ -49,6 +49,11 @@ SWITCHES = (
 @dataclass
 class Settings:
     api_key: str = ""
+    #: A homeCore API key with an admin's scopes, made by an admin and pasted
+    #: in: what an admin's chats use, for what homeCore keeps to admins (its
+    #: logs, the broker, runtimes, backups). Never the plugin's own key, which
+    #: homeCore never makes an admin.
+    admin_key: str = ""
     model: str = DEFAULT_MODEL
     device_commands: bool = True
     rule_mutations: bool = True
@@ -73,6 +78,7 @@ class Settings:
         """What the settings page may see. Never the key."""
         return {
             "api_key_set": bool(self.api_key),
+            "admin_key_set": bool(self.admin_key),
             "model": self.model,
             "models": [{"id": m, "label": label} for m, label in MODELS],
             "device_commands": self.device_commands,
@@ -101,17 +107,17 @@ class SettingsStore:
     def update(self, changes: dict) -> Settings:
         """Apply *changes* from the settings page and save.
 
-        ``api_key`` sets the key (an empty string clears it); unknown fields
+        ``api_key`` and ``admin_key`` set a key (an empty string clears it); unknown fields
         and values outside the choices are refused with ``ValueError`` rather
         than saved, so a typo cannot quietly turn a switch off.
         """
         with self._lock:
             current = asdict(self._settings)
             for key, value in changes.items():
-                if key == "api_key":
+                if key in ("api_key", "admin_key"):
                     if not isinstance(value, str):
-                        raise ValueError("api_key must be text")
-                    current["api_key"] = value.strip()
+                        raise ValueError(f"{key} must be text")
+                    current[key] = value.strip()
                 elif key == "model":
                     if value not in {m for m, _ in MODELS}:
                         raise ValueError(f"unknown model: {value}")

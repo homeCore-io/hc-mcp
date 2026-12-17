@@ -32,7 +32,9 @@ import os
 import sys
 import threading
 import time
+from dataclasses import dataclass
 
+import httpx
 from homecore_plugin_sdk import (
     Action,
     Capabilities,
@@ -197,6 +199,14 @@ def ui_dir() -> str | None:
     return here if os.path.isfile(os.path.join(here, "manifest.json")) else None
 
 
+@dataclass(frozen=True)
+class AdminAccess:
+    """homeCore's REST API with the admin key from the settings."""
+
+    url: str
+    key: str
+
+
 class AssistantPlugin(PluginBase):
     PLUGIN_ID = PLUGIN_ID
 
@@ -332,6 +342,11 @@ class AssistantPlugin(PluginBase):
             if action == "settings_get":
                 return self._settings_view()
             if action == "settings_set":
+                admin_key = (params or {}).get("admin_key")
+                if isinstance(admin_key, str) and admin_key.strip():
+                    problem = self._check_admin_key(admin_key.strip())
+                    if problem:
+                        return {"ok": False, "error": problem}
                 try:
                     self.settings.update(params or {})
                 except ValueError as exc:
@@ -368,6 +383,34 @@ class AssistantPlugin(PluginBase):
             },
         }
 
+    def _check_admin_key(self, key: str) -> str | None:
+        """Why *key* won't do as the admin key, or ``None`` when it will: asked
+        of homeCore itself, on a page only an admin may read."""
+        access = self.api_access
+        if access is None:
+            return "The assistant has no access to homeCore yet, so the key can't be checked. Try again in a minute."
+        try:
+            r = httpx.get(
+                f"{access.url.rstrip('/')}/diagnostics",
+                headers={"Authorization": f"Bearer {key}"},
+                timeout=10.0,
+            )
+        except httpx.HTTPError as exc:
+            logger.warning("admin key check: homeCore didn't answer: %s", exc)
+            return f"homeCore didn't answer, so the key can't be checked ({exc})."
+        if r.status_code == 401:
+            return (
+                "homeCore doesn't know this key. Copy it again from Settings > People > API keys."
+            )
+        if r.status_code == 403:
+            return (
+                "This key isn't an admin's. Make one in Settings > People > API keys as an admin, "
+                "choosing Everything you can do."
+            )
+        if r.status_code >= 400:
+            return f"homeCore answered HTTP {r.status_code}, so the key can't be checked."
+        return None
+
     def _test_key(self, params: dict) -> dict:
         settings = self.settings.get()
         key = params.get("api_key") or settings.api_key
@@ -400,6 +443,10 @@ class AssistantPlugin(PluginBase):
             logger.warning("chat refused: no REST access from homeCore yet")
             ctx.error(NO_ACCESS)
             return
+        # An admin's chat uses the admin key, when one is set: what homeCore
+        # keeps to admins is out of the plugin's own key's reach.
+        if settings.admin_key and (ctx.caller or {}).get("role") == "admin":
+            access = AdminAccess(url=access.url, key=settings.admin_key)
 
         self._prune()
         keep = settings.retention_days() > 0
@@ -432,7 +479,8 @@ class AssistantPlugin(PluginBase):
             chat=chat,
             units=params.get("units"),
             save=lambda c: self.chats.save(c, keep=keep),
-            key_scopes=list(access.scopes),
+            key_scopes=None if isinstance(access, AdminAccess) else list(access.scopes),
+            admin_key=isinstance(access, AdminAccess),
         )
 
         async def run() -> dict:
