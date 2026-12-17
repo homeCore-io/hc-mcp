@@ -701,8 +701,9 @@ class McpSettings extends HTMLElement {
 	#s = null;
 	#error = '';
 	#replacing = false;
+	#replacingAdmin = false;
 	#accessTimer = undefined;
-	#said = { key: '', test: '', save: '' };
+	#said = { key: '', test: '', save: '', admin: '' };
 
 	constructor() {
 		super();
@@ -793,6 +794,22 @@ class McpSettings extends HTMLElement {
 			if (!value) return;
 			if (await this.#save({ api_key: value }, 'key')) this.#replacing = false;
 			this.#draw();
+		} else if (el.dataset.do === 'replace-admin') {
+			this.#replacingAdmin = true;
+			this.#said.admin = '';
+			this.#draw();
+			root.querySelector('#adminkey')?.focus();
+		} else if (el.dataset.do === 'keep-admin') {
+			this.#replacingAdmin = false;
+			this.#draw();
+		} else if (el.dataset.do === 'save-admin') {
+			const value = root.querySelector('#adminkey').value.trim();
+			if (!value) return;
+			if (await this.#save({ admin_key: value }, 'admin')) this.#replacingAdmin = false;
+			this.#draw();
+		} else if (el.dataset.do === 'remove-admin') {
+			if (await this.#save({ admin_key: '' }, 'admin')) this.#replacingAdmin = false;
+			this.#draw();
 		} else if (el.dataset.do === 'test') {
 			const typed = this.#replacing ? root.querySelector('#key')?.value.trim() : '';
 			this.#said.test = 'Testing...';
@@ -824,6 +841,14 @@ class McpSettings extends HTMLElement {
 			return;
 		}
 		const typed = root.querySelector('#key')?.value ?? '';
+		const typedAdmin = root.querySelector('#adminkey')?.value ?? '';
+		const adminField = s.admin_key_set && !this.#replacingAdmin
+			? `<input type="password" value="placeholder-key" disabled aria-describedby="adminhint" aria-label="Admin API key, saved">
+				<button type="button" class="btn" data-do="replace-admin">Replace</button>
+				<button type="button" class="btn" data-do="remove-admin">Remove</button>`
+			: `<input id="adminkey" type="password" autocomplete="off" spellcheck="false" placeholder="hc_sk_..." aria-describedby="adminhint" value="${esc(typedAdmin)}">
+				<button type="button" class="btn primary" data-do="save-admin">Save</button>
+				${s.admin_key_set ? '<button type="button" class="btn" data-do="keep-admin">Keep the old one</button>' : ''}`;
 		const access = s.rest_access?.ready
 			? '<span class="ok">Connected to homeCore</span>'
 			: '<span class="wait">Waiting for access to homeCore</span>';
@@ -871,6 +896,15 @@ class McpSettings extends HTMLElement {
 					${SWITCHES.map(([k, label, hint]) => `<label class="switch"><span><b>${esc(label)}</b>${hint ? `<small>${esc(hint)}</small>` : ''}</span>
 						<input type="checkbox" data-switch="${k}" ${s[k] ? 'checked' : ''}></label>`).join('')}
 					<span class="said" role="status">${esc(this.#said.save)}</span>
+				</section>
+				<section aria-label="Admin access">
+					<h2>Admin access</h2>
+					<div class="field">
+						<label for="adminkey">Admin API key</label>
+						<span class="line">${adminField}</span>
+						<span id="adminhint" class="hint">Optional. Lets an admin's chats read what homeCore keeps to admins: its logs, who is connected to the broker, plugin runtimes and backups. Make one in Settings &gt; People &gt; API keys, choosing Everything you can do. Household members' chats never use it. What it reads goes to Anthropic when needed to answer.</span>
+						<span class="said" role="status">${esc(this.#said.admin)}</span>
+					</div>
 				</section>
 				<section aria-label="Chats">
 					<h2>Chats</h2>

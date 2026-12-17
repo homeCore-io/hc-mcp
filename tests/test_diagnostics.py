@@ -409,7 +409,7 @@ def test_broker_deny_adds_and_removes(monkeypatch):
 
 def test_the_broker_and_diagnosis_tools_are_admin_reads():
     for name in ("broker_connections", "broker_deny", "log_summary"):
-        assert BY_NAME[name].admin_only and not BY_NAME[name].chat, name
+        assert BY_NAME[name].admin_only, name
     for name in ("whats_wrong", "broker_connections", "broker_deny", "log_summary"):
         assert not BY_NAME[name].mutates, name
     assert BY_NAME["whats_wrong"].chat

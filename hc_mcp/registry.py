@@ -175,21 +175,21 @@ TOOLS: tuple[ToolSpec, ...] = (
              step=_fixed("Read recent events")),
     ToolSpec("correlation_trace", events.correlation_trace, scopes=("devices:read",),
              step=_fixed("Followed what happened")),
-    ToolSpec("core_logs", troubleshooting.core_logs, admin_only=True, chat=False,
+    ToolSpec("core_logs", troubleshooting.core_logs, admin_only=True,
              step=_fixed("Read homeCore's log")),
-    ToolSpec("plugin_logs", troubleshooting.plugin_logs, admin_only=True, chat=False,
+    ToolSpec("plugin_logs", troubleshooting.plugin_logs, admin_only=True,
              step=_fixed("Read the plugin's log")),
-    ToolSpec("find_recent_errors", troubleshooting.find_recent_errors, admin_only=True, chat=False,
+    ToolSpec("find_recent_errors", troubleshooting.find_recent_errors, admin_only=True,
              step=_fixed("Looked for errors")),
-    ToolSpec("log_summary", troubleshooting.log_summary, admin_only=True, chat=False,
+    ToolSpec("log_summary", troubleshooting.log_summary, admin_only=True,
              step=_fixed("Read what the log keeps saying")),
     ToolSpec("broker_diagnose", system.broker_diagnose, scopes=("plugins:read",),
              step=_fixed("Checked the plugins' connections")),
     # Admins only. broker_deny lists freely and gates add/remove itself on
     # HC_MCP_ALLOW_WRITE=broker (system.BROKER_WRITE), so it stays a read here.
-    ToolSpec("broker_connections", system.broker_connections, admin_only=True, chat=False,
+    ToolSpec("broker_connections", system.broker_connections, admin_only=True,
              step=_fixed("Checked who is connected to the broker")),
-    ToolSpec("broker_deny", system.broker_deny, admin_only=True, chat=False,
+    ToolSpec("broker_deny", system.broker_deny, admin_only=True,
              step=_fixed("Checked the broker's deny list")),
     ToolSpec("plugin_health", diagnosis.plugin_health, scopes=("plugins:read",),
              step=_fixed("Checked how the plugins are doing")),
@@ -214,9 +214,9 @@ TOOLS: tuple[ToolSpec, ...] = (
              step=_fixed("Checked automations against what devices take")),
     ToolSpec("system_versions", diagnosis.system_versions,
              step=_fixed("Read what versions are running")),
-    ToolSpec("plugin_runtimes", diagnosis.plugin_runtimes, admin_only=True, chat=False,
+    ToolSpec("plugin_runtimes", diagnosis.plugin_runtimes, admin_only=True,
              step=_fixed("Checked the plugin runtimes")),
-    ToolSpec("list_backups", diagnosis.list_backups, admin_only=True, chat=False,
+    ToolSpec("list_backups", diagnosis.list_backups, admin_only=True,
              step=_fixed("Checked the backups")),
     ToolSpec("list_plugin_actions", plugin_actions.list_plugin_actions,
              scopes=("plugins:read",), step=_count("plugin actions", "Found")),
@@ -385,12 +385,15 @@ def allowed_in_chat(
     scopes: Iterable[str],
     role: str | None,
     enabled: Iterable[str],
+    admin_key: bool = True,
 ) -> bool:
     """Whether the chat may offer *spec* to someone holding *scopes* in
-    *role*, with the categories in *enabled* switched on."""
+    *role*, with the categories in *enabled* switched on. An admin-only tool
+    also needs *admin_key*: homeCore never makes the plugin's own key an
+    admin, so without the admin key from the settings it would only fail."""
     if not spec.chat:
         return False
-    if spec.admin_only and role != "admin":
+    if spec.admin_only and (role != "admin" or not admin_key):
         return False
     if spec.category != READ and spec.category not in set(enabled):
         return False
@@ -404,6 +407,7 @@ def for_chat(
     role: str | None,
     enabled: Iterable[str],
     key_scopes: Iterable[str] | None = None,
+    admin_key: bool = False,
 ) -> list[ToolSpec]:
     """The tools the chat offers this person.
 
@@ -414,4 +418,8 @@ def for_chat(
     if key_scopes is not None:
         scopes &= set(key_scopes)
     enabled = set(enabled)
-    return [t for t in TOOLS if allowed_in_chat(t, scopes=scopes, role=role, enabled=enabled)]
+    return [
+        t
+        for t in TOOLS
+        if allowed_in_chat(t, scopes=scopes, role=role, enabled=enabled, admin_key=admin_key)
+    ]
