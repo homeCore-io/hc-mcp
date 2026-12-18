@@ -88,7 +88,7 @@ subscribed, then supervises them with restart backoff.
 
 ```bash
 curl -s http://127.0.0.1:18080/api/v1/devices -H "Authorization: Bearer $TOKEN" | jq -r '.[].device_id'
-# core.mode_day, core.mode_night, template.light_1
+# mode_day, mode_night, template_light_1
 curl -s http://127.0.0.1:18080/api/v1/plugins -H "Authorization: Bearer $TOKEN" | jq -r '.[].status'
 # active
 ```

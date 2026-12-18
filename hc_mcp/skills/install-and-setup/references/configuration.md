@@ -119,7 +119,7 @@ Each plugin's settings live in `config/plugins/<plugin_id>.toml` and are edited 
 
 ## Other files under config/
 
-- `config/modes.toml`: modes, created on first start (devices `core.mode_night`, `core.mode_day`). Edit from **Settings › Modes**.
+- `config/modes.toml`: modes, created on first start (`mode_night`, `mode_day`). Edit from **Settings › Modes**.
 - `config/glue.toml`: virtual devices created at startup. Edit from **Settings › Helpers**.
 - `config/calendars/`: `.ics` files for calendar rules. Manage from **Settings › Data & backups › Calendars**.
 - `config/profiles/`: ecosystem profiles for Tasmota, Shelly and similar devices.

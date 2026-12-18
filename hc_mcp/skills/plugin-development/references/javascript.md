@@ -24,8 +24,7 @@ npm install smol-toml        # the SDK has no TOML parser
 
 With both repositories cloned side by side, `npm install ../hc-plugin-sdk-js`
 links a local checkout instead. `caller`, `signed_in`, `apiScopes` and
-`api_access` need 0.4.5 or newer; files sent to actions need 0.4.7;
-`deviceId()` and `localId()` need a release newer than 0.4.11.
+`api_access` need 0.4.5 or newer; files sent to actions need 0.4.7.
 
 ## A minimal plugin
 
@@ -41,7 +40,7 @@ broker settings from its `[homecore]` table and pass them to the constructor:
 [homecore]
 broker_host = "127.0.0.1"
 broker_port = 1883
-plugin_id   = "plugin.demo-lamp"   # `-`, never `_`
+plugin_id   = "plugin.demo_lamp"
 password    = ""
 ```
 
@@ -49,18 +48,16 @@ password    = ""
 
 ```js
 'use strict';
-// plugin.demo-lamp: one dimmable lamp. Run: node plugin.js <config.toml>
+// plugin.demo_lamp: one dimmable lamp. Run: node plugin.js <config.toml>
 const fs = require('node:fs');
 const { parse } = require('smol-toml');
 const {
   PluginBase, Capabilities, Action, RequiresRole,
-  PluginAlert, PluginAlertKind, AlertSeverity, localId, ui,
+  PluginAlert, PluginAlertKind, AlertSeverity, ui,
 } = require('homecore-plugin-sdk');
 const { version } = require('./package.json');
 
-// The local id comes from the device's permanent identity (a made-up serial
-// here), never its name. this.deviceId() adds the instance: demo-lamp.a1b2c3.
-const LAMP_SERIAL = 'A1B2C3';
+const DEV = 'demo_lamp';
 const SCHEMA = {
   attributes: {
     on: {
@@ -109,11 +106,10 @@ class DemoLamp extends PluginBase {
         }),
       });
     }
-    const dev = this.deviceId(localId([LAMP_SERIAL])); // throws if invalid
-    this.registerDeviceFull(dev, 'Demo Lamp', { deviceType: 'light' }); // subscribes to cmd too
-    this.registerDeviceSchema(dev, SCHEMA);
-    this.publishState(dev, this.state()); // whole state, retained
-    this.publishAvailability(dev, true);
+    this.registerDeviceFull(DEV, 'Demo Lamp', { deviceType: 'light' }); // subscribes to cmd too
+    this.registerDeviceSchema(DEV, SCHEMA);
+    this.publishState(DEV, this.state()); // whole state, retained
+    this.publishAvailability(DEV, true);
     this.notices.clear('lamp_unreachable');
   }
 
@@ -219,7 +215,6 @@ Things the SDK leaves to you:
 | Base class | `class X extends PluginBase`; `new X({ pluginId, brokerHost, brokerPort, password })` |
 | Run loop | `plugin.run()`, returns the mqtt.js client and keeps the process alive |
 | Connected hook | `onConnect()`, on every (re)connect |
-| Device id | `this.deviceId(local)` (throws if invalid); `localId([...parts])`, `null` rather than cut past 64 |
 | Register | `registerDeviceFull(id, name, { deviceType, area })`; also subscribes to its commands |
 | Schema | `registerDeviceSchema(id, schema)` |
 | State | `publishState(id, state)` (whole, retained), `publishStatePartial(id, patch)`, `publishStateForCommand` and `publishStatePartialForCommand(id, state, cmd, fallbackSource)` |
@@ -239,7 +234,7 @@ Things the SDK leaves to you:
 | Own screens | `ui.findDir(__dirname)` then `withUiDir(dir, version)` |
 | Stop | `async onStop()` |
 | Logs | `enableLogForwarding('info')`, then `logInfo/logWarn/logError(msg, fields)` |
-| Other devices | `subscribeState(id)` with `onState(deviceId, state)`; command one through the API (`devices:command`), never its topics |
+| Other devices | `subscribeState(id)` with `onState(deviceId, state)` for whole states and `onStatePartial(deviceId, patch)` for partial updates (0.4.16) |
 
 Pictures the plugin keeps and async action handlers are Rust only. A file
 sent to an action (0.4.7) reaches the action as a local `file_path` param, as
@@ -262,7 +257,6 @@ exec node /path/to/plugin.js "$1"
 
 The SDK's own tests use jest with `jest.mock('mqtt')`; do the same for a
 plugin: make `mqtt.connect` return an `EventEmitter` with `publish`,
-`subscribe` and `end`, emit `connect`, then emit `message` events on the
-device's branch topic (`homecore/devices/demo-lamp/a1b2c3/cmd` for
-`demo-lamp.a1b2c3`) and `homecore/plugins/<plugin_id>/manage/cmd`, and
-assert on what was published.
+`subscribe` and `end`, emit `connect`, then emit `message` events on
+`homecore/devices/<id>/cmd` and `homecore/plugins/<plugin_id>/manage/cmd`
+and assert on what was published.
