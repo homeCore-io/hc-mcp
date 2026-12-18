@@ -226,8 +226,9 @@ def system_prompt(
             "",
             (
                 "For how-to questions (installing or upgrading homeCore, settings, adding plugins, "
-                "plugin runtimes or users, a development setup, writing a plugin), read the guide "
-                "that covers it with read_skill before answering, and follow it. Name the screen "
+                "plugin runtimes or users, a development setup, writing a plugin, troubleshooting "
+                "or tuning room presence from ESPresense), read the guide that covers it with "
+                "read_skill before answering, and follow it. Name the screen "
                 "in the app that does each step. Adding plugins, changing users and anything about "
                 "security is for an admin: say so if the person isn't one. The guides:"
             ),

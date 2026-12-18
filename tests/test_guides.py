@@ -90,6 +90,7 @@ def test_shipped_skills_are_well_formed():
         "dev-environment",
         "install-and-setup",
         "plugin-development",
+        "espresense-tuning",
     }
     for s in shipped:
         assert s.name == s.path.name

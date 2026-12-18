@@ -26,8 +26,7 @@ homecore-plugin-sdk = { git = "https://github.com/homeCore-io/hc-plugin-sdk-py",
 or `pip install "git+https://github.com/homeCore-io/hc-plugin-sdk-py@v0.5.5"`.
 With both repositories cloned side by side, `pip install -e ../hc-plugin-sdk-py`
 links a local checkout instead. `caller`, `signed_in`, `api_scopes` and
-`api_access` need 0.5.5 or newer; `device_id()` and `local_id()` need a
-release newer than 0.5.11.
+`api_access` need 0.5.5 or newer.
 
 ## A minimal plugin
 
@@ -39,7 +38,7 @@ handler with a mocked MQTT client.
 `demo_lamp/plugin.py` (with an empty `demo_lamp/__init__.py`):
 
 ```python
-"""plugin.demo-lamp: one dimmable lamp. Run: python -m demo_lamp.plugin <config.toml>"""
+"""plugin.demo_lamp: one dimmable lamp. Run: python -m demo_lamp.plugin <config.toml>"""
 
 import logging
 import sys
@@ -55,15 +54,12 @@ from homecore_plugin_sdk import (
     PluginBase,
     PluginNotice,
     RequiresRole,
-    local_id,
     ui,
 )
 
 __version__ = "0.1.0"
 log = logging.getLogger("demo_lamp")
-# The local id comes from the device's permanent identity (a made-up serial
-# here), never its name. self.device_id() adds the instance: demo-lamp.a1b2c3.
-LAMP_SERIAL = "A1B2C3"
+DEV = "demo_lamp"
 
 # What the device reports and accepts (core's DeviceSchema), shared names only.
 SCHEMA = {
@@ -102,7 +98,7 @@ def capabilities() -> Capabilities:
 
 
 class DemoLamp(PluginBase):
-    PLUGIN_ID = "plugin.demo-lamp"  # from_config uses [homecore].plugin_id; `-`, never `_`
+    PLUGIN_ID = "plugin.demo_lamp"  # from_config uses [homecore].plugin_id
 
     def __init__(self, **kw):
         super().__init__(**kw)
@@ -119,12 +115,11 @@ class DemoLamp(PluginBase):
             self._started = True
             self.enable_log_forwarding(min_level="INFO")
             self.enable_management(version=__version__, capabilities=capabilities())
-        dev = self.device_id(local_id(LAMP_SERIAL))  # ValueError if invalid
-        self.register_device_full(dev, "Demo Lamp", device_type="light")
-        self.register_device_schema(dev, SCHEMA)
+        self.register_device_full(DEV, "Demo Lamp", device_type="light")
+        self.register_device_schema(DEV, SCHEMA)
         with self._lock:
-            self.publish_state(dev, self._state())  # whole state, retained
-        self.publish_availability(dev, True)
+            self.publish_state(DEV, self._state())  # whole state, retained
+        self.publish_availability(DEV, True)
         self.notices.clear("lamp_unreachable")
 
     # The MQTT thread: keep it quick, hand slow device I/O to a worker.
@@ -195,7 +190,7 @@ and its `[homecore]` table (`broker_host`, `broker_port`, `plugin_id`,
 [homecore]
 broker_host = "127.0.0.1"
 broker_port = 1883
-plugin_id   = "plugin.demo-lamp"
+plugin_id   = "plugin.demo_lamp"
 password    = ""
 ```
 
@@ -229,7 +224,6 @@ The SDK is synchronous, on paho-mqtt's `loop_forever()`.
 | Connect from config | `X.from_config()` (reads `argv[1]`); or `X(broker_host=, broker_port=, password=)` |
 | Run loop | `plugin.run()`, blocks until stopped |
 | Connected hook | `on_connect()` |
-| Device id | `self.device_id(local)` (`ValueError` if invalid); `local_id(*parts)` from `homecore_plugin_sdk`, `None` rather than cut past 64 |
 | Register | `register_device_full(id, name, device_type=, area=)`; also subscribes to its commands |
 | Schema | `register_device_schema(id, schema_dict)`, core's `DeviceSchema` JSON (`attributes`, `actions`) |
 | State | `publish_state(id, state)` (whole, retained), `publish_state_partial(id, patch)`, `publish_state_for_command(...)` and `publish_state_partial_for_command(id, state, cmd, fallback_source=)` |
@@ -249,7 +243,8 @@ The SDK is synchronous, on paho-mqtt's `loop_forever()`.
 | Own screens | `ui.find_dir(__file__)` then `with_ui_dir(dir, version)` |
 | Stop | `on_stop()`; the SDK handles SIGTERM and Ctrl-C when `run()` is on the main thread |
 | Logs | `enable_log_forwarding(min_level="INFO")`; core's log-level changes set the root logger |
-| Other devices | `subscribe_state(id)` with `on_state(device_id, state)`; command one through the API (`devices:command`), never its topics |
+| Other devices | `subscribe_state(id)` with `on_state(device_id, state)` for whole states and `on_state_partial(device_id, patch)` for partial updates (0.5.15) |
+| The house's time zone | `time_zone`, and `on_time_zone(name)` when it is heard or changes (0.5.15) |
 
 Files sent to actions, pictures the plugin keeps and async action handlers
 are Rust only.
@@ -291,10 +286,9 @@ def test_brightness_100_raises_the_alert():
     p = DemoLamp(broker_host="127.0.0.1", broker_port=1883)
     p._client = MagicMock()
     p.on_connect()
-    # demo-lamp.a1b2c3: its topics are in the plugin's branch
-    p._on_message_handler(msg("homecore/devices/demo-lamp/a1b2c3/cmd", {"brightness_pct": 100}))
+    p._on_message_handler(msg("homecore/devices/demo_lamp/cmd", {"brightness_pct": 100}))
     topics = [c.args[0] for c in p._client.publish.call_args_list]
-    assert "homecore/devices/demo-lamp/a1b2c3/alerts" in topics
+    assert "homecore/devices/demo_lamp/alerts" in topics
 ```
 
 `_client` and `_on_message_handler` are private, so pin the SDK version your
@@ -307,7 +301,7 @@ release build reads it:
 
 ```toml
 [tool.homecore]
-id = "plugin.demo-lamp"          # required; `-`, never `_`
+id = "plugin.demo_lamp"          # required
 entrypoint = "demo_lamp.plugin"  # required; run as python -m <entrypoint> <config>
 name = "Demo Lamp"               # the Catalog's display name
 category = "Lighting"

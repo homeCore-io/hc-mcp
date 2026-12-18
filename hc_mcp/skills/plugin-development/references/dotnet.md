@@ -27,8 +27,7 @@ dotnet add package Tomlyn                    # the SDK has no TOML parser
 Create the plugin project outside the SDK's folder: the SDK's project
 compiles every `.cs` file under it except `tests/` and `examples/`.
 `OnActionWithCaller`, `RequiresRole.SignedIn`, `ApiScopes` and `ApiAccess`
-need 0.4.5 or newer; `DeviceId()` and `DeviceIds.LocalId()` need a release
-newer than 0.4.10.
+need 0.4.5 or newer.
 
 `hc-demo-dotnet.csproj`:
 
@@ -61,14 +60,14 @@ settings from its `[homecore]` table:
 [homecore]
 broker_host = "127.0.0.1"
 broker_port = 1883
-plugin_id   = "plugin.demo-lamp"   # `-`, never `_`
+plugin_id   = "plugin.demo_lamp"
 password    = ""
 ```
 
 `Program.cs`:
 
 ```csharp
-// plugin.demo-lamp: one dimmable lamp. Run: hc-demo-dotnet <config.toml>
+// plugin.demo_lamp: one dimmable lamp. Run: hc-demo-dotnet <config.toml>
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using HomeCore.PluginSdk;
@@ -76,9 +75,7 @@ using Tomlyn;
 using Tomlyn.Model;
 
 const string Version = "0.1.0";
-// The local id comes from the device's permanent identity (a made-up serial
-// here), never its name. client.DeviceId() adds the instance: demo-lamp.a1b2c3.
-const string LampSerial = "A1B2C3";
+const string Lamp = "demo_lamp";
 
 // homeCore passes the config path as the only argument. Read [homecore] from it.
 var configPath = args.Length > 0 ? args[0] : "config/config.toml";
@@ -101,7 +98,6 @@ var client = new PluginClient(new PluginOptions
     Password = hc.TryGetValue("password", out var pw) ? (string)pw : "",
 });
 
-var lamp = client.DeviceId(DeviceIds.LocalId(LampSerial)!); // throws if invalid
 var on = false;
 var pct = 100.0;
 JsonObject State() => new() { ["on"] = on, ["brightness_pct"] = on ? pct : 0 };
@@ -137,8 +133,8 @@ client.OnConnected += async () =>
             },
         });
     }
-    await client.RegisterDeviceFullAsync(lamp, "Demo Lamp", deviceType: "light"); // subscribes to cmd too
-    await client.RegisterDeviceSchemaAsync(lamp, JsonNode.Parse("""
+    await client.RegisterDeviceFullAsync(Lamp, "Demo Lamp", deviceType: "light"); // subscribes to cmd too
+    await client.RegisterDeviceSchemaAsync(Lamp, JsonNode.Parse("""
         {"attributes": {
            "on": {"kind": "bool", "writable": true, "display_name": "Power",
                   "states": {"when_true": {"label": "on", "verb": "turns on"},
@@ -147,8 +143,8 @@ client.OnConnected += async () =>
                               "unit": "%", "min": 0, "max": 100, "step": 1}},
          "actions": [{"id": "toggle", "label": "Toggle", "sentence": "toggle {device}"}]}
         """)!);
-    await client.PublishStateAsync(lamp, State()); // whole state, retained
-    await client.PublishAvailabilityAsync(lamp, true);
+    await client.PublishStateAsync(Lamp, State()); // whole state, retained
+    await client.PublishAvailabilityAsync(Lamp, true);
     client.Notices.Clear("lamp_unreachable");
 };
 
@@ -242,7 +238,6 @@ Things the SDK leaves to you:
 | Connect | `await client.ConnectAsync()`; throws on failure |
 | Run loop | `await client.RunAsync()`, until stopped |
 | Connected hook | `client.OnConnected += async () => { ... }` |
-| Device id | `client.DeviceId(local)` (`ArgumentException` if invalid); `DeviceIds.LocalId(parts)`, null rather than cut past 64 |
 | Register | `RegisterDeviceFullAsync(id, name, deviceType:, area:)`; also subscribes to its commands |
 | Schema | `RegisterDeviceSchemaAsync(id, schema)` |
 | State | `PublishStateAsync(id, state)` (whole, retained), `PublishStatePartialAsync(id, patch)`, `PublishStateForCommandAsync` and `PublishStatePartialForCommandAsync(id, state, cmd, fallbackSource)` |
@@ -262,7 +257,7 @@ Things the SDK leaves to you:
 | Own screens | `Ui.FindDir()` then `client.WithUiDir(dir, version)`, before `EnableManagementAsync` |
 | Stop | `client.OnStop = () => Task` |
 | Logs | `client.EnableLogForwarding(LogLevel.Information)` with `loggingBuilder.AddHomeCore(client, level)`, or `ForwardLogAsync` |
-| Other devices | `SubscribeStateAsync(id)` with `OnState`; command one through the API (`devices:command`), never its topics |
+| Other devices | `SubscribeStateAsync(id)` with `OnState` for whole states and `OnStatePartial` for partial updates (0.4.14) |
 
 Files sent to actions, pictures the plugin keeps and async action handlers
 are Rust only.
