@@ -128,7 +128,8 @@ and a worked example.
 With the phones in the usual spots (on the couch, at the desk, in bed), read
 for a minute. Each person should be in the right room every reading, the
 right node at least 0.5 m nearer than the next. If someone is right at a
-limit (reach, or a margin within 0.3 m), say so: it will flip.
+limit (reach, or a margin within 0.3 m), say so: it will flip (see "Someone
+flipping between two rooms" below).
 
 ## Step 6: Make it stick (live versus saved)
 
@@ -164,11 +165,31 @@ Rooms tab), changed by a person:
 | `away_secs` | 300 | Not home when no node has heard them this long |
 | `switch_margin_m` | 0.5 | Another room's node must be nearer by this much to move them |
 | `switch_hold_secs` | 5 | ...and stay nearer this long |
+| `edge_timeout_secs` | 5 | A last reading near a node's reach (80 % of it) counts only this long: they walked out (0.1.11) |
+| `smoothing_secs` | 6 | Rooms are compared by each node's median reading over this long, about three readings; 0: the latest alone (0.1.13) |
 
-Raise the margin (to 1 m) only for flipping between rooms whose readings
-differ by 0.5 to 1 m after the nodes are evened out; it doesn't help when
-readings tie. Raise `stay_secs` when people drop out of a room while sitting
-still.
+The `readings` and `status` actions show the values in use under `tuning`.
+
+**Someone flipping between two rooms while sitting still.** Read the
+device's `room` history (`/devices/{id}/history?attribute=room`): many
+changes a minute apart or less, each undone within seconds, while
+`readings` averages put one node clearly nearer, means single readings are
+crossing the margin. Before 0.1.13 that was every stray reading; from
+0.1.13 smoothing removes one-offs. If it still flips:
+
+- on 0.1.12 or older, update the plugin first;
+- averages within 0.5 m of each other: the seat really is between the
+  rooms. Even the nodes out (Steps 2 and 3) or lower the farther room's
+  reach (Step 4);
+- averages 0.5 to 1 m apart: raise `smoothing_secs` (to 10) before the
+  margin, since it costs less on walking in (about half the extra seconds
+  later); then the margin to 1 m.
+
+Every one of these makes walking into a room both nodes hear a little
+slower; walking out of a node's reach is unaffected. A person who cares
+most about arriving fast (lights on walking in) wants the smallest change
+that stops the flips. Raise `stay_secs` when people drop out of a room while
+sitting still.
 
 ## Automations on presence
 
