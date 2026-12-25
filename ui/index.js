@@ -85,13 +85,7 @@ button:focus-visible, textarea:focus-visible, a:focus-visible { outline: 2px sol
 .head b { flex: 1; font-size: 16px; }
 .narrow .head { padding: 0 8px; gap: 6px; }
 .narrow .head b { font-size: 17px; }
-.pill { height: 34px; padding: 0 12px; border-radius: 17px; border: 1px solid var(--line, #e2dccf);
-	background: var(--surface, #fff); color: var(--ink, #1e2126); font-size: 14px; font-weight: 600; }
-.round { width: 34px; height: 34px; border-radius: 17px; border: 1px solid var(--line, #e2dccf);
-	background: var(--surface, #fff); color: var(--ink-muted, #5d6470);
-	display: inline-flex; align-items: center; justify-content: center; padding: 0; }
-.bare { border: none; background: transparent; }
-.narrow .back { width: 44px; height: 44px; border-radius: 22px; color: var(--ink, #1e2126); }
+.narrow .back { width: 44px; height: 44px; }
 .body { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
 .narrow .body { padding: 16px; gap: 12px; }
 .me { align-self: flex-end; max-width: 300px; background: var(--nav-on, #e4ddcd);
@@ -119,8 +113,6 @@ button:focus-visible, textarea:focus-visible, a:focus-visible { outline: 2px sol
 .confirm.rule { padding: 0; overflow: hidden; gap: 0; }
 .confirm .top { padding: 12px 14px; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--card-line, #e9e3d6); }
 .confirm .top b { flex: 1; }
-.badge { height: 22px; padding: 0 8px; border-radius: 11px; background: var(--lit-bg, #fbe3bf); color: var(--lit-ink, #8a4206);
-	font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; }
 .confirm b.title { font-size: 14px; }
 .confirm .detail { color: var(--ink-muted, #5d6470); font-size: 14px; overflow-wrap: anywhere; }
 .confirm dl { margin: 0; padding: 12px 14px; display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 8px 10px; font-size: 14px; }
@@ -131,23 +123,11 @@ button:focus-visible, textarea:focus-visible, a:focus-visible { outline: 2px sol
 	font-family: var(--font-num, monospace); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; }
 .buttons { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
 .confirm.rule .buttons { padding: 0 14px 14px; }
-.btn { height: 36px; padding: 0 14px; border-radius: 18px; border: 1px solid var(--line, #e2dccf);
-	background: var(--surface, #fff); color: var(--ink, #1e2126); font-weight: 700; }
-.btn.primary { border: none; background: var(--accent, #9a4a07); color: var(--accent-ink, #fff); padding: 0 16px; }
-.btn.danger { border: none; background: var(--alert, #b42318); color: var(--alert-ink, #fff); padding: 0 16px; }
-.btn:disabled { opacity: 0.6; cursor: default; }
-.link { display: inline-flex; align-items: center; height: 36px; padding: 0 12px; color: var(--accent, #9a4a07);
-	font-weight: 700; text-decoration: none; background: none; border: none; }
 .quiet { margin: 0; color: var(--ink-muted, #5d6470); font-size: 13px; }
 .decided { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; color: var(--ink-muted, #5d6470); }
 .decided.done { color: var(--good-ink, var(--ink, #1e2126)); }
 .decided.failed { color: var(--alert, #b42318); }
-.decided .link { height: auto; padding: 0; }
-.notice { padding: 10px 14px; border-radius: var(--radius, 14px); background: var(--surface-2, #eeeae0);
-	color: var(--ink-muted, #5d6470); font-size: 14px; line-height: 1.45; }
-.notice.bad { background: var(--alert-bg, #fce9e6); color: var(--ink, #1e2126); border: 1px solid var(--alert-line, #f2c2bb); }
 .suggest { display: flex; flex-wrap: wrap; gap: 8px; }
-.suggest .btn { font-weight: 600; font-size: 14px; }
 .empty { margin: auto 0; display: flex; flex-direction: column; gap: 10px; color: var(--ink-muted, #5d6470); font-size: 15px; line-height: 1.5; }
 .empty b { color: var(--ink, #1e2126); font-size: 17px; }
 .who { margin-top: auto; padding: 12px 14px; border-radius: var(--radius, 14px); background: var(--surface-2, #eeeae0);
@@ -160,12 +140,10 @@ button:focus-visible, textarea:focus-visible, a:focus-visible { outline: 2px sol
 form { flex: none; padding: 12px 16px 16px; border-top: 1px solid var(--line, #e2dccf); display: flex; gap: 8px; align-items: flex-end; margin: 0; }
 .narrow form { padding: 10px 12px 24px; }
 .sr { position: absolute; left: -9999px; }
-textarea { flex: 1; resize: none; min-height: 44px; max-height: 160px; padding: 11px 14px; border-radius: 22px;
-	border: 1px solid var(--line, #e2dccf); background: var(--surface, #fff); font: inherit; font-size: 15px; color: var(--ink, #1e2126); }
+textarea.hc-input { flex: 1; resize: none; height: auto; min-height: 44px; max-height: 160px; padding: 11px 14px; font-size: var(--text-row); }
+textarea.hc-input::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.go { flex: none; width: 44px; height: 44px; }
 .narrow textarea { font-size: 16px; }
-.go { width: 44px; height: 44px; flex: none; border-radius: 22px; border: none; background: var(--accent, #9a4a07);
-	color: var(--accent-ink, #fff); display: inline-flex; align-items: center; justify-content: center; padding: 0; }
-.go:disabled { opacity: 0.5; cursor: default; }
 .list { display: flex; flex-direction: column; }
 .past { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--card-line, #e9e3d6); }
 .past button.open { flex: 1; text-align: left; background: none; border: none; color: inherit; padding: 12px 4px; display: flex; flex-direction: column; gap: 2px; }
@@ -248,18 +226,18 @@ class McpChat extends HTMLElement {
 		this.shadowRoot.innerHTML = `
 			<div class="frame" style="display:flex;flex-direction:column;height:100%;min-height:0">
 				<div class="head">
-					<button type="button" class="round bare back" data-do="close" aria-label="Back" hidden>${ICON.back}</button>
+					<button type="button" class="hc-btn quiet icon back" data-do="close" aria-label="Back" hidden>${ICON.back}</button>
 					<b id="title">Ask homeCore</b>
-					<button type="button" class="pill" data-do="new">New chat</button>
-					<button type="button" class="round past-btn" data-do="past" aria-label="Past chats">${ICON.history}</button>
-					<button type="button" class="round bare x" data-do="close" aria-label="Close">${ICON.close}</button>
+					<button type="button" class="hc-btn small" data-do="new">New chat</button>
+					<button type="button" class="hc-btn icon past-btn" data-do="past" aria-label="Past chats">${ICON.history}</button>
+					<button type="button" class="hc-btn quiet icon x" data-do="close" aria-label="Close">${ICON.close}</button>
 				</div>
 				<div class="body" aria-live="polite"></div>
 				<form>
 					<label style="flex:1;display:flex"><span class="sr">Message</span>
-						<textarea rows="1" placeholder="${esc(placeholder)}"></textarea>
+						<textarea class="hc-input" rows="1" placeholder="${esc(placeholder)}"></textarea>
 					</label>
-					<button type="submit" class="go" aria-label="Send">${ICON.send}</button>
+					<button type="submit" class="hc-btn go icon go" aria-label="Send">${ICON.send}</button>
 				</form>
 			</div>`;
 		const root = this.shadowRoot;
@@ -584,7 +562,7 @@ class McpChat extends HTMLElement {
 				</section>`;
 			case 'suggestions':
 				if (!last || this.#live) return '';
-				return `<div class="suggest">${(p.options ?? []).map((o) => `<button type="button" class="btn" data-do="say" data-text="${esc(o)}">${esc(o)}</button>`).join('')}</div>`;
+				return `<div class="suggest">${(p.options ?? []).map((o) => `<button type="button" class="hc-btn small" data-do="say" data-text="${esc(o)}">${esc(o)}</button>`).join('')}</div>`;
 			case 'decided': {
 				const words = {
 					done: `Done: ${p.title}`,
@@ -596,12 +574,12 @@ class McpChat extends HTMLElement {
 				}[p.outcome] ?? p.title;
 				const icon = p.outcome === 'done' ? ICON.check : ICON.cross;
 				const editor = p.rule_id
-					? `<button type="button" class="link" data-do="editor" data-id="${esc(p.rule_id)}">Open in editor</button>`
+					? `<button type="button" class="hc-btn quiet small" data-do="editor" data-id="${esc(p.rule_id)}">Open in editor</button>`
 					: '';
 				return `<div class="decided ${esc(p.outcome)}">${icon}<span>${esc(words)}</span>${editor}</div>`;
 			}
 			case 'notice':
-				return `<div class="notice ${p.bad ? 'bad' : ''}">${esc(p.text)}</div>`;
+				return `<div class="hc-notice ${p.bad ? 'bad' : ''}">${esc(p.text)}</div>`;
 			default:
 				return '';
 		}
@@ -610,12 +588,12 @@ class McpChat extends HTMLElement {
 	#confirmHtml(c) {
 		const p = c.preview ?? {};
 		const buttons = (c.choices ?? [])
-			.map((b) => `<button type="button" class="btn ${b.danger ? 'danger' : b.primary ? 'primary' : ''}" data-do="choose" data-choice="${esc(b.id)}" ${c.sent ? 'disabled' : ''}>${esc(b.label)}</button>`)
+			.map((b) => `<button type="button" class="hc-btn ${b.danger ? 'danger' : b.primary ? 'go' : ''}" data-do="choose" data-choice="${esc(b.id)}" ${c.sent ? 'disabled' : ''}>${esc(b.label)}</button>`)
 			.join('');
 		if (p.type === 'rule') {
 			const lines = (xs) => (xs ?? []).map(esc).join('<br>');
 			return `<section class="confirm rule" aria-label="Draft automation">
-				<div class="top"><b>${esc(p.title)}</b>${p.badge ? `<span class="badge">${esc(p.badge)}</span>` : ''}</div>
+				<div class="top"><b>${esc(p.title)}</b>${p.badge ? `<span class="hc-state tag on">${esc(p.badge)}</span>` : ''}</div>
 				<dl>
 					<dt>When</dt><dd>${lines(p.when) || '&nbsp;'}</dd>
 					${(p.only_if ?? []).length ? `<dt>Only if</dt><dd>${lines(p.only_if)}</dd>` : ''}
@@ -633,14 +611,14 @@ class McpChat extends HTMLElement {
 	}
 
 	#pastHtml() {
-		const back = `<button type="button" class="pill" data-do="back-chat" style="align-self:flex-start">Back to the chat</button>`;
-		if (this.#past === null) return `${back}<p class="quiet">Loading...</p>`;
-		if (!Array.isArray(this.#past)) return `${back}<div class="notice bad">${esc(this.#past.error || 'Could not load your chats.')}</div>`;
+		const back = `<button type="button" class="hc-btn quiet small" data-do="back-chat" style="align-self:flex-start">Back to the chat</button>`;
+		if (this.#past === null) return `${back}<p class="quiet" role="status">Reading your chats</p>`;
+		if (!Array.isArray(this.#past)) return `${back}<div class="hc-notice bad">${esc(this.#past.error || 'Could not load your chats.')}</div>`;
 		if (!this.#past.length) return `${back}<p class="quiet">No past chats.</p>`;
 		return `${back}<div class="list">${this.#past
 			.map((c) => `<div class="past"><button type="button" class="open" data-do="open" data-id="${esc(c.id)}">
 				<span class="t">${esc(c.title || 'Chat')}</span><span class="d">${esc(when(c.updated))}</span></button>
-				<button type="button" class="round bare" data-do="delete" data-id="${esc(c.id)}" aria-label="Delete ${esc(c.title || 'chat')}">${ICON.trash}</button></div>`)
+				<button type="button" class="hc-btn quiet icon" data-do="delete" data-id="${esc(c.id)}" aria-label="Delete ${esc(c.title || 'chat')}">${ICON.trash}</button></div>`)
 			.join('')}</div>`;
 	}
 }
