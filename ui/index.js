@@ -85,13 +85,7 @@ button:focus-visible, textarea:focus-visible, a:focus-visible { outline: 2px sol
 .head b { flex: 1; font-size: 16px; }
 .narrow .head { padding: 0 8px; gap: 6px; }
 .narrow .head b { font-size: 17px; }
-.pill { height: 34px; padding: 0 12px; border-radius: 17px; border: 1px solid var(--line, #e2dccf);
-	background: var(--surface, #fff); color: var(--ink, #1e2126); font-size: 14px; font-weight: 600; }
-.round { width: 34px; height: 34px; border-radius: 17px; border: 1px solid var(--line, #e2dccf);
-	background: var(--surface, #fff); color: var(--ink-muted, #5d6470);
-	display: inline-flex; align-items: center; justify-content: center; padding: 0; }
-.bare { border: none; background: transparent; }
-.narrow .back { width: 44px; height: 44px; border-radius: 22px; color: var(--ink, #1e2126); }
+.narrow .back { width: 44px; height: 44px; }
 .body { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
 .narrow .body { padding: 16px; gap: 12px; }
 .me { align-self: flex-end; max-width: 300px; background: var(--nav-on, #e4ddcd);
@@ -119,8 +113,6 @@ button:focus-visible, textarea:focus-visible, a:focus-visible { outline: 2px sol
 .confirm.rule { padding: 0; overflow: hidden; gap: 0; }
 .confirm .top { padding: 12px 14px; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--card-line, #e9e3d6); }
 .confirm .top b { flex: 1; }
-.badge { height: 22px; padding: 0 8px; border-radius: 11px; background: var(--lit-bg, #fbe3bf); color: var(--lit-ink, #8a4206);
-	font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; }
 .confirm b.title { font-size: 14px; }
 .confirm .detail { color: var(--ink-muted, #5d6470); font-size: 14px; overflow-wrap: anywhere; }
 .confirm dl { margin: 0; padding: 12px 14px; display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 8px 10px; font-size: 14px; }
@@ -131,23 +123,11 @@ button:focus-visible, textarea:focus-visible, a:focus-visible { outline: 2px sol
 	font-family: var(--font-num, monospace); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; }
 .buttons { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
 .confirm.rule .buttons { padding: 0 14px 14px; }
-.btn { height: 36px; padding: 0 14px; border-radius: 18px; border: 1px solid var(--line, #e2dccf);
-	background: var(--surface, #fff); color: var(--ink, #1e2126); font-weight: 700; }
-.btn.primary { border: none; background: var(--accent, #9a4a07); color: var(--accent-ink, #fff); padding: 0 16px; }
-.btn.danger { border: none; background: var(--alert, #b42318); color: var(--alert-ink, #fff); padding: 0 16px; }
-.btn:disabled { opacity: 0.6; cursor: default; }
-.link { display: inline-flex; align-items: center; height: 36px; padding: 0 12px; color: var(--accent, #9a4a07);
-	font-weight: 700; text-decoration: none; background: none; border: none; }
 .quiet { margin: 0; color: var(--ink-muted, #5d6470); font-size: 13px; }
 .decided { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; color: var(--ink-muted, #5d6470); }
 .decided.done { color: var(--good-ink, var(--ink, #1e2126)); }
 .decided.failed { color: var(--alert, #b42318); }
-.decided .link { height: auto; padding: 0; }
-.notice { padding: 10px 14px; border-radius: var(--radius, 14px); background: var(--surface-2, #eeeae0);
-	color: var(--ink-muted, #5d6470); font-size: 14px; line-height: 1.45; }
-.notice.bad { background: var(--alert-bg, #fce9e6); color: var(--ink, #1e2126); border: 1px solid var(--alert-line, #f2c2bb); }
 .suggest { display: flex; flex-wrap: wrap; gap: 8px; }
-.suggest .btn { font-weight: 600; font-size: 14px; }
 .empty { margin: auto 0; display: flex; flex-direction: column; gap: 10px; color: var(--ink-muted, #5d6470); font-size: 15px; line-height: 1.5; }
 .empty b { color: var(--ink, #1e2126); font-size: 17px; }
 .who { margin-top: auto; padding: 12px 14px; border-radius: var(--radius, 14px); background: var(--surface-2, #eeeae0);
@@ -160,12 +140,10 @@ button:focus-visible, textarea:focus-visible, a:focus-visible { outline: 2px sol
 form { flex: none; padding: 12px 16px 16px; border-top: 1px solid var(--line, #e2dccf); display: flex; gap: 8px; align-items: flex-end; margin: 0; }
 .narrow form { padding: 10px 12px 24px; }
 .sr { position: absolute; left: -9999px; }
-textarea { flex: 1; resize: none; min-height: 44px; max-height: 160px; padding: 11px 14px; border-radius: 22px;
-	border: 1px solid var(--line, #e2dccf); background: var(--surface, #fff); font: inherit; font-size: 15px; color: var(--ink, #1e2126); }
+textarea.hc-input { flex: 1; resize: none; height: auto; min-height: 44px; max-height: 160px; padding: 11px 14px; font-size: var(--text-row); }
+textarea.hc-input::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.go { flex: none; width: 44px; height: 44px; }
 .narrow textarea { font-size: 16px; }
-.go { width: 44px; height: 44px; flex: none; border-radius: 22px; border: none; background: var(--accent, #9a4a07);
-	color: var(--accent-ink, #fff); display: inline-flex; align-items: center; justify-content: center; padding: 0; }
-.go:disabled { opacity: 0.5; cursor: default; }
 .list { display: flex; flex-direction: column; }
 .past { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--card-line, #e9e3d6); }
 .past button.open { flex: 1; text-align: left; background: none; border: none; color: inherit; padding: 12px 4px; display: flex; flex-direction: column; gap: 2px; }
@@ -248,18 +226,18 @@ class McpChat extends HTMLElement {
 		this.shadowRoot.innerHTML = `
 			<div class="frame" style="display:flex;flex-direction:column;height:100%;min-height:0">
 				<div class="head">
-					<button type="button" class="round bare back" data-do="close" aria-label="Back" hidden>${ICON.back}</button>
+					<button type="button" class="hc-btn quiet icon back" data-do="close" aria-label="Back" hidden>${ICON.back}</button>
 					<b id="title">Ask homeCore</b>
-					<button type="button" class="pill" data-do="new">New chat</button>
-					<button type="button" class="round past-btn" data-do="past" aria-label="Past chats">${ICON.history}</button>
-					<button type="button" class="round bare x" data-do="close" aria-label="Close">${ICON.close}</button>
+					<button type="button" class="hc-btn small" data-do="new">New chat</button>
+					<button type="button" class="hc-btn icon past-btn" data-do="past" aria-label="Past chats">${ICON.history}</button>
+					<button type="button" class="hc-btn quiet icon x" data-do="close" aria-label="Close">${ICON.close}</button>
 				</div>
 				<div class="body" aria-live="polite"></div>
 				<form>
 					<label style="flex:1;display:flex"><span class="sr">Message</span>
-						<textarea rows="1" placeholder="${esc(placeholder)}"></textarea>
+						<textarea class="hc-input" rows="1" placeholder="${esc(placeholder)}"></textarea>
 					</label>
-					<button type="submit" class="go" aria-label="Send">${ICON.send}</button>
+					<button type="submit" class="hc-btn go icon go" aria-label="Send">${ICON.send}</button>
 				</form>
 			</div>`;
 		const root = this.shadowRoot;
@@ -584,7 +562,7 @@ class McpChat extends HTMLElement {
 				</section>`;
 			case 'suggestions':
 				if (!last || this.#live) return '';
-				return `<div class="suggest">${(p.options ?? []).map((o) => `<button type="button" class="btn" data-do="say" data-text="${esc(o)}">${esc(o)}</button>`).join('')}</div>`;
+				return `<div class="suggest">${(p.options ?? []).map((o) => `<button type="button" class="hc-btn small" data-do="say" data-text="${esc(o)}">${esc(o)}</button>`).join('')}</div>`;
 			case 'decided': {
 				const words = {
 					done: `Done: ${p.title}`,
@@ -596,12 +574,12 @@ class McpChat extends HTMLElement {
 				}[p.outcome] ?? p.title;
 				const icon = p.outcome === 'done' ? ICON.check : ICON.cross;
 				const editor = p.rule_id
-					? `<button type="button" class="link" data-do="editor" data-id="${esc(p.rule_id)}">Open in editor</button>`
+					? `<button type="button" class="hc-btn quiet small" data-do="editor" data-id="${esc(p.rule_id)}">Open in editor</button>`
 					: '';
 				return `<div class="decided ${esc(p.outcome)}">${icon}<span>${esc(words)}</span>${editor}</div>`;
 			}
 			case 'notice':
-				return `<div class="notice ${p.bad ? 'bad' : ''}">${esc(p.text)}</div>`;
+				return `<div class="hc-notice ${p.bad ? 'bad' : ''}">${esc(p.text)}</div>`;
 			default:
 				return '';
 		}
@@ -610,12 +588,12 @@ class McpChat extends HTMLElement {
 	#confirmHtml(c) {
 		const p = c.preview ?? {};
 		const buttons = (c.choices ?? [])
-			.map((b) => `<button type="button" class="btn ${b.danger ? 'danger' : b.primary ? 'primary' : ''}" data-do="choose" data-choice="${esc(b.id)}" ${c.sent ? 'disabled' : ''}>${esc(b.label)}</button>`)
+			.map((b) => `<button type="button" class="hc-btn ${b.danger ? 'danger' : b.primary ? 'go' : ''}" data-do="choose" data-choice="${esc(b.id)}" ${c.sent ? 'disabled' : ''}>${esc(b.label)}</button>`)
 			.join('');
 		if (p.type === 'rule') {
 			const lines = (xs) => (xs ?? []).map(esc).join('<br>');
 			return `<section class="confirm rule" aria-label="Draft automation">
-				<div class="top"><b>${esc(p.title)}</b>${p.badge ? `<span class="badge">${esc(p.badge)}</span>` : ''}</div>
+				<div class="top"><b>${esc(p.title)}</b>${p.badge ? `<span class="hc-state tag on">${esc(p.badge)}</span>` : ''}</div>
 				<dl>
 					<dt>When</dt><dd>${lines(p.when) || '&nbsp;'}</dd>
 					${(p.only_if ?? []).length ? `<dt>Only if</dt><dd>${lines(p.only_if)}</dd>` : ''}
@@ -633,58 +611,40 @@ class McpChat extends HTMLElement {
 	}
 
 	#pastHtml() {
-		const back = `<button type="button" class="pill" data-do="back-chat" style="align-self:flex-start">Back to the chat</button>`;
-		if (this.#past === null) return `${back}<p class="quiet">Loading...</p>`;
-		if (!Array.isArray(this.#past)) return `${back}<div class="notice bad">${esc(this.#past.error || 'Could not load your chats.')}</div>`;
+		const back = `<button type="button" class="hc-btn quiet small" data-do="back-chat" style="align-self:flex-start">Back to the chat</button>`;
+		if (this.#past === null) return `${back}<p class="quiet" role="status">Reading your chats</p>`;
+		if (!Array.isArray(this.#past)) return `${back}<div class="hc-notice bad">${esc(this.#past.error || 'Could not load your chats.')}</div>`;
 		if (!this.#past.length) return `${back}<p class="quiet">No past chats.</p>`;
 		return `${back}<div class="list">${this.#past
 			.map((c) => `<div class="past"><button type="button" class="open" data-do="open" data-id="${esc(c.id)}">
 				<span class="t">${esc(c.title || 'Chat')}</span><span class="d">${esc(when(c.updated))}</span></button>
-				<button type="button" class="round bare" data-do="delete" data-id="${esc(c.id)}" aria-label="Delete ${esc(c.title || 'chat')}">${ICON.trash}</button></div>`)
+				<button type="button" class="hc-btn quiet icon" data-do="delete" data-id="${esc(c.id)}" aria-label="Delete ${esc(c.title || 'chat')}">${ICON.trash}</button></div>`)
 			.join('')}</div>`;
 	}
 }
 
 const SETTINGS_CSS = `
-:host { display: block; color: var(--ink, #1e2126); font-family: var(--font, system-ui, sans-serif); }
+:host { display: block; color: var(--ink); font-family: var(--font, system-ui, sans-serif); }
 * { box-sizing: border-box; }
-button, input, select { font: inherit; }
-.top { display: flex; flex-direction: column; gap: 4px; margin-bottom: 18px; }
-.top h1 { margin: 0; font-size: 28px; font-weight: 800; }
-.sub { color: var(--ink-muted, #5d6470); font-size: 14px; }
-.ok { color: var(--good-ink, var(--ink, #1e2126)); font-weight: 700; }
-.wait { color: var(--lit-ink, #8a4206); font-weight: 700; }
-.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; align-items: start; }
-section { background: var(--surface, #fff); border: 1px solid var(--card-line, #e9e3d6); border-radius: var(--radius, 14px);
-	padding: 20px; display: flex; flex-direction: column; gap: 14px; }
-h2 { margin: 0; font-size: 17px; font-weight: 800; }
-.field { display: flex; flex-direction: column; gap: 6px; font-weight: 700; font-size: 14px; }
-.hint { font-weight: 500; color: var(--ink-muted, #5d6470); font-size: 13px; line-height: 1.4; }
-.line { display: flex; gap: 8px; }
-input[type=password], input[type=text], select { height: 42px; padding: 0 12px; border-radius: 11px; border: 1px solid var(--line, #e2dccf);
-	background: var(--surface, #fff); color: var(--ink, #1e2126); font-size: 15px; font-weight: 500; min-width: 0; }
-input[type=password] { flex: 1; }
-input:disabled { color: var(--ink-muted, #5d6470); }
-.btn { height: 42px; padding: 0 14px; border-radius: 21px; border: 1px solid var(--line, #e2dccf); background: var(--surface, #fff);
-	color: var(--ink, #1e2126); font-weight: 700; cursor: pointer; white-space: nowrap; }
-.btn.small { height: 36px; border-radius: 18px; align-self: flex-start; }
-.btn.primary { border: none; background: var(--accent, #9a4a07); color: var(--accent-ink, #fff); }
-.btn:disabled { opacity: 0.6; cursor: default; }
-.may { gap: 4px; }
-.may p { margin: 0 0 8px; color: var(--ink-muted, #5d6470); font-size: 14px; line-height: 1.45; }
-.switch { display: flex; align-items: center; gap: 12px; min-height: 48px; border-top: 1px solid var(--card-line, #e9e3d6); cursor: pointer; }
-.switch span { flex: 1; }
-.switch b { font-size: 15px; }
-.switch small { display: block; color: var(--ink-muted, #5d6470); font-size: 13px; }
-.switch input { width: 20px; height: 20px; accent-color: var(--accent, #9a4a07); }
-.keep { display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 14px; }
-.keep span { flex: 1; }
-.keep select { height: 38px; }
-code { display: block; padding: 10px 12px; border-radius: 11px; background: var(--bg, #f3f0e8); font-family: var(--font-num, monospace); font-size: 13px; overflow-wrap: anywhere; }
-a { color: var(--accent, #9a4a07); font-weight: 700; font-size: 14px; }
-.said { font-size: 13px; color: var(--ink-muted, #5d6470); min-height: 1em; }
-.said.bad { color: var(--alert, #b42318); }
-.said.good { color: var(--good-ink, var(--ink, #1e2126)); }
+.page { display: flex; flex-direction: column; gap: var(--space-4, 16px); }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: var(--space-4, 16px); align-items: start; }
+.hc-panel-body { display: flex; flex-direction: column; gap: var(--space-3, 12px); }
+.line { display: flex; flex-wrap: wrap; gap: var(--space-2, 8px); }
+.line .hc-input { flex: 1 1 160px; min-width: 0; }
+.may { gap: 0; }
+.may > p { margin: 0 0 var(--space-2, 8px); }
+.row { display: flex; align-items: center; gap: var(--space-3, 12px); min-height: 48px; padding: var(--space-2, 8px) 0; border-top: 1px solid var(--line); cursor: pointer; }
+.row > span { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.row b { font-size: var(--text-body); font-weight: 600; }
+.keep { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3, 12px); font-size: var(--text-body); }
+.keep > span { flex: 1 1 160px; }
+.cmd { display: block; padding: var(--space-3, 12px); border-radius: var(--r-m); background: var(--bg); border: 1px solid var(--line);
+	font-family: var(--font-num, monospace); font-size: var(--text-small); overflow-wrap: anywhere; }
+a { color: var(--accent); font-weight: 600; font-size: var(--text-body); }
+.said { font-size: var(--text-note); color: var(--ink-muted); min-height: 1em; }
+.said:empty { display: none; }
+.said.bad { color: var(--state-bad, var(--alert)); }
+.said.good { color: var(--state-good, var(--ink)); }
 `;
 
 const SWITCHES = [
@@ -749,9 +709,9 @@ class McpSettings extends HTMLElement {
 			const res = await this.#host.action('settings_get');
 			if (res.ok && res.data.ok !== false && res.data.rest_access?.ready) {
 				this.#s = { ...this.#s, rest_access: res.data.rest_access };
-				const line = this.shadowRoot.querySelector('.sub .wait');
-				// Only the status line: someone may be halfway through typing a key.
-				if (line) line.outerHTML = '<span class="ok">Connected to homeCore</span>';
+				const line = this.shadowRoot.querySelector('#access');
+				// Only the waiting notice: someone may be halfway through typing a key.
+				if (line) line.remove();
 				else this.#draw();
 				return;
 			}
@@ -764,7 +724,7 @@ class McpSettings extends HTMLElement {
 	}
 
 	async #save(changes, what = 'save') {
-		this.#said[what] = 'Saving...';
+		this.#said[what] = 'Saving';
 		this.#draw();
 		const res = await this.#host.action('settings_set', changes);
 		if (!res.ok || res.data.ok === false) {
@@ -812,7 +772,7 @@ class McpSettings extends HTMLElement {
 			this.#draw();
 		} else if (el.dataset.do === 'test') {
 			const typed = this.#replacing ? root.querySelector('#key')?.value.trim() : '';
-			this.#said.test = 'Testing...';
+			this.#said.test = 'Testing';
 			this.#draw();
 			const res = await this.#host.action('test_key', typed ? { api_key: typed } : {});
 			const data = res.ok ? res.data : { ok: false, error: res.error };
@@ -832,35 +792,35 @@ class McpSettings extends HTMLElement {
 	#draw() {
 		const root = this.shadowRoot;
 		if (this.#error) {
-			root.innerHTML = `<div class="top"><h1>Assistant</h1></div><section><p class="hint">${esc(this.#error)}</p></section>`;
+			root.innerHTML = `<div class="hc-notice bad" role="alert"><span class="hc-notice-text">${esc(this.#error)}</span></div>`;
 			return;
 		}
 		const s = this.#s;
 		if (!s) {
-			root.innerHTML = `<div class="top"><h1>Assistant</h1><span class="sub">Loading...</span></div>`;
+			root.innerHTML = `<p class="hc-small" role="status">Reading the assistant's settings</p>`;
 			return;
 		}
 		const typed = root.querySelector('#key')?.value ?? '';
 		const typedAdmin = root.querySelector('#adminkey')?.value ?? '';
 		const adminField = s.admin_key_set && !this.#replacingAdmin
-			? `<input type="password" value="placeholder-key" disabled aria-describedby="adminhint" aria-label="Admin API key, saved">
-				<button type="button" class="btn" data-do="replace-admin">Replace</button>
-				<button type="button" class="btn" data-do="remove-admin">Remove</button>`
-			: `<input id="adminkey" type="password" autocomplete="off" spellcheck="false" placeholder="hc_sk_..." aria-describedby="adminhint" value="${esc(typedAdmin)}">
-				<button type="button" class="btn primary" data-do="save-admin">Save</button>
-				${s.admin_key_set ? '<button type="button" class="btn" data-do="keep-admin">Keep the old one</button>' : ''}`;
-		const access = s.rest_access?.ready
-			? '<span class="ok">Connected to homeCore</span>'
-			: '<span class="wait">Waiting for access to homeCore</span>';
+			? `<input class="hc-input" type="password" value="placeholder-key" disabled aria-describedby="adminhint" aria-label="Admin API key, saved">
+				<button type="button" class="hc-btn" data-do="replace-admin">Replace</button>
+				<button type="button" class="hc-btn quiet danger" data-do="remove-admin">Remove</button>`
+			: `<input class="hc-input" id="adminkey" type="password" autocomplete="off" spellcheck="false" placeholder="hc_sk_" aria-describedby="adminhint" value="${esc(typedAdmin)}">
+				<button type="button" class="hc-btn go" data-do="save-admin">Save</button>
+				${s.admin_key_set ? '<button type="button" class="hc-btn quiet" data-do="keep-admin">Keep the old one</button>' : ''}`;
+		const waiting = s.rest_access?.ready
+			? ''
+			: '<div id="access" class="hc-notice" role="status"><span class="hc-notice-text"><strong>Waiting for access to homeCore</strong><span>It can answer once homeCore gives it its key. This page checks again by itself.</span></span></div>';
 		const keyHint = s.api_key_set && !this.#replacing
 			? 'Saved. From console.anthropic.com. Questions and the house details needed to answer them go to Anthropic.'
 			: 'From console.anthropic.com. Questions and the house details needed to answer them go to Anthropic.';
 		const keyField = s.api_key_set && !this.#replacing
-			? `<input type="password" value="placeholder-key" disabled aria-describedby="keyhint" aria-label="Claude API key, saved">
-				<button type="button" class="btn" data-do="replace">Replace</button>`
-			: `<input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-..." aria-describedby="keyhint" value="${esc(typed)}">
-				<button type="button" class="btn primary" data-do="save-key">Save</button>
-				${s.api_key_set ? '<button type="button" class="btn" data-do="keep">Keep the old one</button>' : ''}`;
+			? `<input class="hc-input" type="password" value="placeholder-key" disabled aria-describedby="keyhint" aria-label="Claude API key, saved">
+				<button type="button" class="hc-btn" data-do="replace">Replace</button>`
+			: `<input class="hc-input" id="key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-" aria-describedby="keyhint" value="${esc(typed)}">
+				<button type="button" class="hc-btn go" data-do="save-key">Save</button>
+				${s.api_key_set ? '<button type="button" class="hc-btn quiet" data-do="keep">Keep the old one</button>' : ''}`;
 		const base = (() => {
 			try {
 				return window.location.origin;
@@ -868,57 +828,77 @@ class McpSettings extends HTMLElement {
 				return 'http://homecore.local:8080';
 			}
 		})();
+		const model = (s.models ?? []).find((m) => m.id === s.model);
+		const keep = (s.retentions ?? []).find((r) => r.id === s.retention);
+		const allowed = SWITCHES.filter(([k]) => s[k]).length + 1;
+		const stat = (label, value, note, bad = false) =>
+			`<div class="hc-stat${bad ? ' bad' : ''}"><span class="hc-eyebrow">${esc(label)}</span><span class="hc-stat-value">${esc(value)}</span><span class="hc-small">${esc(note)}</span></div>`;
 		root.innerHTML = `
-			<div class="top">
-				<h1>Assistant</h1>
-				<span class="sub">hc-mcp ${esc(s.version ?? '')} · ${access}</span>
-			</div>
+			<div class="page">
+			${waiting}
+			<section class="hc-stats" aria-label="The assistant at a glance">
+				${stat('Model', model?.label ?? 'Not chosen', s.api_key_set ? 'Claude API key saved' : 'Needs a Claude API key', !s.api_key_set)}
+				${stat('What it may do', `${allowed} of ${SWITCHES.length + 1} on`, s.confirm ? 'Asks before every change' : 'Changes without asking')}
+				${stat('Chats kept', keep?.label ?? 'Not set', "Each person's own")}
+				${stat('Admin access', s.admin_key_set ? 'Set' : 'Not set', s.admin_key_set ? "Admins' chats can read logs and backups" : 'Optional')}
+			</section>
 			<div class="grid">
-				<section aria-label="Model">
-					<h2>Model</h2>
-					<div class="field">
-						<label for="key">Claude API key</label>
-						<span class="line">${keyField}</span>
-						<span id="keyhint" class="hint">${esc(keyHint)}</span>
-						<span class="said" role="status">${esc(this.#said.key)}</span>
-					</div>
-					<label class="field">Model
-						<select id="model">${(s.models ?? []).map((m) => `<option value="${esc(m.id)}" ${m.id === s.model ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}</select>
-					</label>
-					<button type="button" class="btn small" data-do="test">Test the key</button>
-					<span class="said ${this.#said.test && this.#said.test !== 'Testing...' ? (this.#said.testOk ? 'good' : 'bad') : ''}" role="status">${esc(this.#said.test)}</span>
-				</section>
-				<section class="may" aria-label="What it may do">
-					<h2 style="margin-bottom:4px">What it may do</h2>
-					<p>It never goes beyond what the person asking may do. A household member can't change automations here either.</p>
-					<label class="switch"><span><b>Answer questions</b><small>Devices, rooms, history, what ran and why</small></span>
-						<input type="checkbox" checked disabled aria-label="Answer questions, always on"></label>
-					${SWITCHES.map(([k, label, hint]) => `<label class="switch"><span><b>${esc(label)}</b>${hint ? `<small>${esc(hint)}</small>` : ''}</span>
-						<input type="checkbox" data-switch="${k}" ${s[k] ? 'checked' : ''}></label>`).join('')}
-					<span class="said" role="status">${esc(this.#said.save)}</span>
-				</section>
-				<section aria-label="Admin access">
-					<h2>Admin access</h2>
-					<div class="field">
-						<label for="adminkey">Admin API key</label>
-						<span class="line">${adminField}</span>
-						<span id="adminhint" class="hint">Optional. Lets an admin's chats read what homeCore keeps to admins: its logs, who is connected to the broker, plugin runtimes and backups. Make one in Settings &gt; People &gt; API keys, choosing Everything you can do. Household members' chats never use it. What it reads goes to Anthropic when needed to answer.</span>
-						<span class="said" role="status">${esc(this.#said.admin)}</span>
+				<section class="hc-panel" aria-label="Model">
+					<div class="hc-panel-head"><h2>Model</h2></div>
+					<div class="hc-panel-body">
+						<div class="hc-field">
+							<label class="hc-label" for="key">Claude API key</label>
+							<span class="line">${keyField}</span>
+							<span id="keyhint" class="hc-small">${esc(keyHint)}</span>
+							<span class="said" role="status">${esc(this.#said.key)}</span>
+						</div>
+						<label class="hc-field"><span class="hc-label">Model</span>
+							<select class="hc-select" id="model">${(s.models ?? []).map((m) => `<option value="${esc(m.id)}" ${m.id === s.model ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}</select>
+						</label>
+						<span class="line"><button type="button" class="hc-btn small" data-do="test">Test the key</button></span>
+						<span class="said ${this.#said.test && this.#said.test !== 'Testing' ? (this.#said.testOk ? 'good' : 'bad') : ''}" role="status">${esc(this.#said.test)}</span>
 					</div>
 				</section>
-				<section aria-label="Chats">
-					<h2>Chats</h2>
-					<label class="keep"><span>Keep each person's chats for</span>
-						<select id="keep">${(s.retentions ?? []).map((r) => `<option value="${esc(r.id)}" ${r.id === s.retention ? 'selected' : ''}>${esc(r.label)}</option>`).join('')}</select>
-					</label>
-					<span class="hint">Kept by the assistant, not by homeCore. Each person sees only their own.</span>
+				<section class="hc-panel" aria-label="What it may do">
+					<div class="hc-panel-head"><h2>What it may do</h2></div>
+					<div class="hc-panel-body may">
+						<p class="hc-small">It never goes beyond what the person asking may do. A household member can't change automations here either.</p>
+						<label class="row"><span><b>Answer questions</b><small class="hc-small">Devices, rooms, history, what ran and why</small></span>
+							<input type="checkbox" role="switch" class="hc-switch" checked disabled aria-label="Answer questions, always on"></label>
+						${SWITCHES.map(([k, label, hint]) => `<label class="row"><span><b>${esc(label)}</b>${hint ? `<small class="hc-small">${esc(hint)}</small>` : ''}</span>
+							<input type="checkbox" role="switch" class="hc-switch" data-switch="${k}" ${s[k] ? 'checked' : ''}></label>`).join('')}
+						<span class="said" role="status">${esc(this.#said.save)}</span>
+					</div>
 				</section>
-				<section aria-label="Other AI apps">
-					<h2>Use from Claude Desktop or Claude Code</h2>
-					<span class="hint" style="font-size:14px">The same tools work in any app that speaks MCP. Run hc-mcp on that computer and sign it in with your own API key.</span>
-					<code>hc-mcp setup --base-url ${esc(base)}</code>
-					<a href="https://homecore.io/docs/tools/hc-mcp#the-mcp-server" target="_blank" rel="noopener">How to set it up</a>
+				<section class="hc-panel" aria-label="Admin access">
+					<div class="hc-panel-head"><h2>Admin access</h2><span class="hc-small">Optional</span></div>
+					<div class="hc-panel-body">
+						<div class="hc-field">
+							<label class="hc-label" for="adminkey">Admin API key</label>
+							<span class="line">${adminField}</span>
+							<span id="adminhint" class="hc-small">Lets an admin's chats read what homeCore keeps to admins: its logs, who is connected to the broker, plugin runtimes and backups. Make one in Settings &gt; People &gt; API keys, choosing Everything you can do. Household members' chats never use it. What it reads goes to Anthropic when needed to answer.</span>
+							<span class="said" role="status">${esc(this.#said.admin)}</span>
+						</div>
+					</div>
 				</section>
+				<section class="hc-panel" aria-label="Chats">
+					<div class="hc-panel-head"><h2>Chats</h2></div>
+					<div class="hc-panel-body">
+						<label class="keep"><span>Keep each person's chats for</span>
+							<select class="hc-select" id="keep">${(s.retentions ?? []).map((r) => `<option value="${esc(r.id)}" ${r.id === s.retention ? 'selected' : ''}>${esc(r.label)}</option>`).join('')}</select>
+						</label>
+						<span class="hc-small">Kept by the assistant, not by homeCore. Each person sees only their own.</span>
+					</div>
+				</section>
+				<section class="hc-panel" aria-label="Other AI apps">
+					<div class="hc-panel-head"><h2>Use from Claude Desktop or Claude Code</h2></div>
+					<div class="hc-panel-body">
+						<span class="hc-small">The same tools work in any app that speaks MCP. Run hc-mcp on that computer and sign it in with your own API key.</span>
+						<code class="cmd">hc-mcp setup --base-url ${esc(base)}</code>
+						<a href="https://homecore.io/docs/tools/hc-mcp#the-mcp-server" target="_blank" rel="noopener">How to set it up</a>
+					</div>
+				</section>
+			</div>
 			</div>`;
 	}
 }
