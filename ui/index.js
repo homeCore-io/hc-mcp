@@ -245,7 +245,8 @@ class McpChat extends HTMLElement {
 		const ta = root.querySelector('textarea');
 		ta.addEventListener('input', () => this.#grow(ta));
 		ta.addEventListener('keydown', (e) => {
-			if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+			// keyCode 229: Safari's Enter that accepts an input-method candidate.
+			if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
 				e.preventDefault();
 				this.#submit();
 			}
