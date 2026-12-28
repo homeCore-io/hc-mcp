@@ -1,14 +1,88 @@
 # hc-mcp
 
-Model Context Protocol server for [homeCore](https://github.com/homeCore-io/homeCore).
-Exposes typed tools that an MCP-aware LLM client (Claude Desktop, Claude
-Code, etc.) can call to inspect a running homeCore instance.
+Claude for [homeCore](https://github.com/homeCore-io/homeCore), two ways from
+one set of tools:
 
-**Status:** read and write tools for MCP clients, and (0.1.1) the same tools
-as the homeCore app's Assistant chat; see "The Assistant" below. Roadmap and
-full tool inventory live in [`DESIGN.md`](DESIGN.md).
+- **The Assistant.** Installed as a plugin, it puts an **Ask** button on every
+  page of the homeCore app. Ask what is wrong, why an automation didn't run, or
+  to turn something on, and it answers from the live house.
+- **An MCP server.** Claude Desktop, Claude Code or any other
+  [Model Context Protocol](https://modelcontextprotocol.io) client can read a
+  running homeCore and, where you allow it, change it.
 
-## Tools
+```text
+You        Why didn't the porch light come on at sunset?
+Assistant  (reads the automation, its last runs and the lamp's history)
+           "Porch at sunset" ran at 4:46 PM and sent On, but the lamp never
+           confirmed it: it has been offline since 2:10 PM.
+```
+
+*An example of the kind of answer, not a recording.*
+
+Both read as much as they like and change only what you switch on, and
+anything that touches a lock, door or alarm needs its own switch as well.
+
+Docs: [the Assistant](https://homecore.io/docs/plugins/assistant) and
+[hc-mcp](https://homecore.io/docs/tools/hc-mcp). The design and the full tool
+inventory are in [`DESIGN.md`](DESIGN.md).
+
+## The Assistant
+
+Install **Assistant** from the Catalog in the app (Settings › Plugins). It is
+the plugin `plugin.mcp` and runs in a Python plugin runtime. The **Ask**
+button then opens a chat with Claude about the house. Everyone signed in can
+chat, and it never goes beyond what the person asking may do.
+
+To run it by hand:
+
+```bash
+hc-mcp plugin /path/to/config.toml        # by hand
+python -m hc_mcp.plugin /path/to/config.toml   # how a Python runtime runs it
+```
+
+homeCore passes the config file (its `[homecore]` table: broker and plugin
+credentials), mints the plugin its own REST key on every start (the manifest's
+`api_scopes`; nothing to paste), and says who is asking with every action.
+The plugin needs `homecore-plugin-sdk` 0.5.13 or later.
+
+**Settings** (Settings > Plugins > Assistant, admins only): the Claude API key
+(from console.anthropic.com; stored by the plugin, never sent back to a
+browser), the model (Claude Sonnet 5.5 by default, Opus 5.5, Haiku 4.5), what
+it may do (control devices, make and change automations, locks, doors and
+security, ask before every change), how long chats are kept (30 days, 7
+days, or not at all), and under **Admin access** an optional admin API key.
+Without that key the tools that need an admin (logs, the broker's
+connections) are not offered in a chat.
+
+**What it may do in chat** is the intersection of three things: the tool's
+category is switched on in the settings, the person asking holds the tool's
+homeCore scopes, and the plugin's own key does. Anything that changes the
+house shows a confirm card first (unless "Ask before every change" is off),
+and a device that counts for security needs "Locks, doors and security" too.
+
+**Where it keeps things**: `settings.json` and one folder of chats per
+person, in its data folder: `HC_MCP_DATA_DIR`, else `[assistant].data_dir`
+in the config, else (in a runtime) `.../plugins/plugin.mcp/data` so upgrades
+keep it, else `hc-mcp-data` beside the config. Chats never go to homeCore.
+
+**The screens** ship in `ui/` (plain custom elements, no build step):
+`hc-mcp-chat` (slot `app.assistant`) and `hc-mcp-settings` (slot
+`plugin.page`). The wheel carries them as `hc_mcp/ui`. What the chat action
+streams to them is in [`docs/chat-events.md`](docs/chat-events.md).
+
+### Releasing
+
+Bump the version in `pyproject.toml` and `hc_mcp/__init__.py`, merge to
+`main` and tag `v<version>`. `.github/workflows/release.yml` calls hc-scripts'
+`python-release.yml`, which builds the runtime artifact (the plugin, the SDK
+and every dependency as wheels, for x86_64 and aarch64), installs it offline
+and starts it against a broker, then publishes the release and lists it in the
+registry, where the Catalog finds it.
+
+To build the artifact by hand: `hc-scripts/build-python-artifact.sh --plugin
+clients/hc-mcp --sdk sdks/hc-plugin-sdk-py`.
+
+## The MCP server's tools
 
 ### Read-only (always on)
 
@@ -74,27 +148,27 @@ and alerts and says what it couldn't read.
 |---|---|---|
 | `invoke_plugin_action` | `plugin_actions` | POST `/plugins/:id/command` for non-streaming manifest actions (`/query` for read-only ones) |
 | `await_streaming_plugin_action` | `plugin_actions` | POST + read SSE stream for streaming manifest actions; returns aggregated terminal payload |
-| `command_device` | `device_commands` | PATCH `/devices/:id/state` — turn things on/off, set brightness, lock doors, etc. |
+| `command_device` | `device_commands` | PATCH `/devices/:id/state`: turn things on/off, set brightness, lock doors, etc. |
 | `bulk_command` | `device_commands` | Fan out commands across many devices, 8 at a time; per-device success reported |
 | `run_scene` | `device_commands` | POST `/scenes/:id/activate` |
-| `play_rotation` | `device_commands` | POST `/rotations/:id/play` — the next preset or playlist, on its device or another |
-| `skip_rotation` | `device_commands` | POST `/rotations/:id/advance` — move it on without playing |
-| `acknowledge_alert` | `device_commands` | POST `/alerts/:id/acknowledge` — marks it seen; it stays until it clears |
-| `room_lights` | `device_commands` | POST `/areas/:id/on` or `/off` — a room's lights only, restored as they were |
-| `resume_rule` | `rule_mutations` | DELETE `/automations/:id/pause` — undo another automation's pause |
+| `play_rotation` | `device_commands` | POST `/rotations/:id/play`: the next preset or playlist, on its device or another |
+| `skip_rotation` | `device_commands` | POST `/rotations/:id/advance`: move it on without playing |
+| `acknowledge_alert` | `device_commands` | POST `/alerts/:id/acknowledge`: marks it seen; it stays until it clears |
+| `room_lights` | `device_commands` | POST `/areas/:id/on` or `/off`: a room's lights only, restored as they were |
+| `resume_rule` | `rule_mutations` | DELETE `/automations/:id/pause`: undo another automation's pause |
 | `plugin_control` | `plugin_actions` | POST `/plugins/:id/start`, `/stop` or `/restart` (plugins homeCore runs) |
-| `set_plugin_log_level` | `plugin_actions` | PATCH `/plugins/:id` `log_level` — lasts; put it back after debugging |
+| `set_plugin_log_level` | `plugin_actions` | PATCH `/plugins/:id` `log_level`: lasts; put it back after debugging |
 | `broker_deny` (`add` / `remove`) | `broker` | POST `/broker/deny` refuses logins by client id and/or address for a while; DELETE `/broker/deny/:id` lifts one. `list` needs no category |
 | `enable_rule` / `disable_rule` | `rule_mutations` | PATCH `/automations/:id` to flip the enabled flag |
-| `delete_rule` | `rule_mutations` | DELETE `/automations/:id` — permanent; read it first if it might be wanted again |
+| `delete_rule` | `rule_mutations` | DELETE `/automations/:id`: permanent; read it first if it might be wanted again |
 | `create_rule` | `rule_mutations` | POST `/automations` with a full Rule body |
-| `update_rule` | `rule_mutations` | PUT `/automations/:id` — full replace of the rule body |
-| `set_mode` | `device_commands` | PATCH `/devices/core.mode_*/state` — turn a mode on or off |
-| `timer` | `device_commands` | PATCH `/devices/core.timer_*/state` — start, pause, resume, cancel, restart or extend a timer |
-| `run_rule` | `rule_mutations` | POST `/automations/:id/run` — run an automation now, with or without its only-ifs |
-| `set_rule_group` | `rule_mutations` | POST `/automations/groups/:id/enable` or `/disable` — every automation in a group |
-| `update_device` | `house_setup` | PATCH `/devices/:id` — rename a device or move it to another room (never whether it counts for security) |
-| `bring_back_device` | `house_setup` | DELETE `/devices/removed/:id` — stop keeping a removed device out |
+| `update_rule` | `rule_mutations` | PUT `/automations/:id`: full replace of the rule body |
+| `set_mode` | `device_commands` | PATCH `/devices/core.mode_*/state`: turn a mode on or off |
+| `timer` | `device_commands` | PATCH `/devices/core.timer_*/state`: start, pause, resume, cancel, restart or extend a timer |
+| `run_rule` | `rule_mutations` | POST `/automations/:id/run`: run an automation now, with or without its only-ifs |
+| `set_rule_group` | `rule_mutations` | POST `/automations/groups/:id/enable` or `/disable`: every automation in a group |
+| `update_device` | `house_setup` | PATCH `/devices/:id`: rename a device or move it to another room (never whether it counts for security) |
+| `bring_back_device` | `house_setup` | DELETE `/devices/removed/:id`: stop keeping a removed device out |
 | `save_scene` / `delete_scene` | `house_setup` | POST `/scenes`, PUT or DELETE `/scenes/:id` |
 | `save_rotation` / `delete_rotation` | `house_setup` | POST `/rotations`, PUT or DELETE `/rotations/:id` |
 | `create_helper` / `update_helper` / `delete_helper` | `house_setup` | POST `/glue`, PATCH or DELETE `/glue/:id` |
@@ -103,7 +177,7 @@ and alerts and says what it couldn't read.
 
 Set `HC_MCP_ALLOW_WRITE` to a comma-separated list of categories (or
 `all`) in the hc-mcp environment to enable. Each category is opt-in
-independently — for example, `HC_MCP_ALLOW_WRITE=device_commands` lets
+independently. For example, `HC_MCP_ALLOW_WRITE=device_commands` lets
 Claude turn on lights but not edit rules.
 
 `broker` is for the broker's deny list only: it can refuse a plugin's own
@@ -132,14 +206,15 @@ its "Locks, doors and security" setting.
 Streaming plugin actions are handled by `await_streaming_plugin_action`,
 which reads the SSE stream until a terminal stage and returns the
 aggregated result. Tools work universally regardless of how homeCore
-was installed (local, docker, remote) — they all go through the REST
+was installed (local, docker, remote): they all go through the REST
 API.
 
 ## Skills: how-to guides
 
 hc-mcp ships homeCore's skills from
 [homeCore-io/skills](https://github.com/homeCore-io/skills):
-`dev-environment`, `install-and-setup` and `plugin-development`. An MCP client
+`dev-environment`, `install-and-setup`, `plugin-development` and
+`espresense-tuning`. An MCP client
 sees each as a prompt (start a conversation with it), can read every file as a
 `homecore-skill://<skill>/<file>` resource, and has two tools, `list_skills`
 and `read_skill`. The Assistant knows the skills by name and reads one when
@@ -148,7 +223,7 @@ someone asks how to do something.
 The copy lives in `hc_mcp/skills`. After the skills repo changes, refresh it
 with `scripts/sync-skills.sh` (it reads `../../skills`, or a path you give it).
 
-## Install
+## Install the MCP server
 
 ```bash
 cd clients/hc-mcp
@@ -165,12 +240,12 @@ homeCore and writes the config file at `~/.config/hc-mcp/config.toml`
 (0600). Two auth paths into homeCore:
 
 ```bash
-# Option A — already have an admin JWT (e.g. from the admin UI's
+# Option A: you already have an admin JWT (e.g. from the admin UI's
 #            "API tokens" panel):
 hc-mcp setup --base-url http://192.168.1.10:8080 \
              --admin-token "$ADMIN_JWT"
 
-# Option B — log in via /auth/login first:
+# Option B: log in via /auth/login first:
 hc-mcp setup --base-url http://192.168.1.10:8080 \
              --username admin
 # (password prompted on stdin)
@@ -185,7 +260,7 @@ Defaults: label `hc-mcp`, scopes
 no expiry. Override with `--label`, `--scopes a,b,c`, `--expires-days N`.
 
 > The admin JWT is only used for the `/auth/api-keys` POST during
-> setup — hc-mcp never stores it. The persisted config holds only the
+> setup; hc-mcp never stores it. The persisted config holds only the
 > generated long-lived API key.
 
 ### Manual fallback
@@ -199,7 +274,7 @@ api_key  = "hc_sk_…"        # from the admin UI or a prior setup run
 # timeout_secs = 30.0
 ```
 
-…or set `HC_MCP_BASE_URL` / `HC_MCP_API_KEY` env vars.
+Or set `HC_MCP_BASE_URL` / `HC_MCP_API_KEY` env vars.
 
 ## Wire into a Claude client
 
@@ -220,7 +295,7 @@ Add to `~/.claude.json` (or a project's `.mcp.json`):
 ### Claude Desktop
 
 `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS)
-or the equivalent on your platform — same shape as above.
+or the equivalent on your platform, in the same shape as above.
 
 ## Run standalone
 
@@ -232,58 +307,6 @@ To smoke-test outside an MCP client:
 
 The server speaks MCP over stdio; you can drive it with the MCP
 inspector or any conformant client.
-
-## The Assistant: hc-mcp inside the homeCore app
-
-The same tools also run as a homeCore plugin, `plugin.mcp` ("Assistant"):
-an **Ask** button on every page of the app opens a chat with Claude about the
-house. Everyone signed in can chat; it never goes beyond what the person
-asking may do.
-
-```bash
-hc-mcp plugin /path/to/config.toml        # by hand
-python -m hc_mcp.plugin /path/to/config.toml   # how a Python runtime runs it
-```
-
-homeCore passes the config file (its `[homecore]` table: broker and plugin
-credentials), mints the plugin its own REST key on every start (the manifest's
-`api_scopes`; nothing to paste), and says who is asking with every action.
-The plugin needs `homecore-plugin-sdk` 0.5.6 or later.
-
-**Settings** (Settings > Plugins > Assistant, admins only): the Claude API key
-(from console.anthropic.com; stored by the plugin, never sent back to a
-browser), the model (Claude Sonnet 5.5 by default, Opus 5.5, Haiku 4.5), what
-it may do (control devices, make and change automations, locks, doors and
-security, ask before every change) and how long chats are kept (30 days, 7
-days, or not at all).
-
-**What it may do in chat** is the intersection of three things: the tool's
-category is switched on in the settings, the person asking holds the tool's
-homeCore scopes, and the plugin's own key does. Anything that changes the
-house shows a confirm card first (unless "Ask before every change" is off),
-and a device that counts for security needs "Locks, doors and security" too.
-
-**Where it keeps things**: `settings.json` and one folder of chats per
-person, in its data folder: `HC_MCP_DATA_DIR`, else `[assistant].data_dir`
-in the config, else (in a runtime) `.../plugins/plugin.mcp/data` so upgrades
-keep it, else `hc-mcp-data` beside the config. Chats never go to homeCore.
-
-**The screens** ship in `ui/` (plain custom elements, no build step):
-`hc-mcp-chat` (slot `app.assistant`) and `hc-mcp-settings` (slot
-`plugin.page`). The wheel carries them as `hc_mcp/ui`. What the chat action
-streams to them is in [`docs/chat-events.md`](docs/chat-events.md).
-
-### Releasing the plugin
-
-Bump the version in `pyproject.toml` and `hc_mcp/__init__.py`, merge to
-`main` and tag `v<version>`. `.github/workflows/release.yml` calls hc-scripts'
-`python-release.yml`, which builds the runtime artifact (the plugin, the SDK
-and every dependency as wheels, for x86_64 and aarch64), installs it offline
-and starts it against a broker, then publishes the release and lists it in the
-registry, where the Catalog finds it.
-
-To build the artifact by hand: `hc-scripts/build-python-artifact.sh --plugin
-clients/hc-mcp --sdk sdks/hc-plugin-sdk-py`.
 
 ## Current limitations
 
@@ -299,10 +322,10 @@ clients/hc-mcp --sdk sdks/hc-plugin-sdk-py`.
 
 See `DESIGN.md`. Briefly:
 
-- **Phase 3** — plugin scaffolding (`scaffold_plugin`, `check_plugin`).
-- **Phase 4 (advanced)** — MQTT tap, rule graph, anomaly detection,
+- **Phase 3**: plugin scaffolding (`scaffold_plugin`, `check_plugin`).
+- **Phase 4 (advanced)**: MQTT tap, rule graph, anomaly detection,
   audit tools.
-- **Install-aware substrate** — DEFERRED; revisit after scope review.
+- **Install-aware substrate**: deferred; to be looked at again after a scope review.
 
 ## License
 
