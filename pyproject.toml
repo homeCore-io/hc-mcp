@@ -59,6 +59,8 @@ id = "plugin.mcp"
 name = "Assistant"
 entrypoint = "hc_mcp.plugin"
 category = "Tools"
+# Its icon in the Catalog and on the Plugins page: homeCore's own drawing.
+icon = "icon.svg"
 # One per house: homeCore installs no second copy of it.
 single_instance = true
 
